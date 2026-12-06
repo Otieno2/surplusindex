@@ -182,3 +182,8 @@ The similarity check compares listing-specific content rather than repeated inte
 ## ServerMonkey hardware source
 
 The server scraper reads the public Dell rack-server model catalogue and follows an exact matching model link to its product page. It only accepts identifiable product-configuration cards whose title matches every tracked model token. Where the seller labels a value as a starting price, the observation is marked `configuration_starting_price` and shown as such on the detail page; these are not guaranteed full-system quotes. ServerMonkey describes this part of its catalogue as refurbished unless a listing says otherwise. A 403 from the automated runner remains an access failure, not something the scraper attempts to bypass.
+
+
+## Safe manual build validation
+
+The GitHub Actions workflow supports manual validation without publishing or changing tracked data. On a manual run, `deploy_site` defaults to `false`; the generated Pages artifact can be inspected without deploying it, and the scraped JSON/CSV files are not committed. Set `use_demo_data=false` to exercise live sources. Set `allow_similarity_warnings=true` only when you want the build to continue and preserve its artifact/logs after a similarity warning. A manual deployment requires an explicit `deploy_site=true`, and demo-data runs are blocked from both deployment and data commits. Scheduled builds retain their existing deploy-and-track behavior.

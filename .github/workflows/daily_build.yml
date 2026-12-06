@@ -19,7 +19,15 @@ on:
         required: false
         default: '200'
       allow_similarity_warnings:
-        description: 'Deploy a manual preview even if similarity validation fails'
+        description: 'Continue the build after a similarity warning; this alone does not publish the site'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+      deploy_site:
+        description: 'Publish this manual live-data build to GitHub Pages (demo-data runs cannot publish)'
         required: false
         default: 'false'
         type: choice
@@ -120,6 +128,7 @@ jobs:
           path: output/
 
       - name: Commit updated data (for tracking)
+        if: github.event_name != 'workflow_dispatch' || (github.event.inputs.deploy_site == 'true' && github.event.inputs.use_demo_data != 'true')
         run: |
           git config user.name "SurplusIndex Bot"
           git config user.email "bot@surplusindex.io"
@@ -129,6 +138,7 @@ jobs:
         continue-on-error: true
 
   deploy:
+    if: github.event_name != 'workflow_dispatch' || (github.event.inputs.deploy_site == 'true' && github.event.inputs.use_demo_data != 'true')
     needs: scrape-and-build
     runs-on: ubuntu-latest
     environment:
