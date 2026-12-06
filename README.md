@@ -177,3 +177,8 @@ The headline model median and historical chart still cover all matching listings
 ## Generated-page similarity validation
 
 The similarity check compares listing-specific content rather than repeated interface elements. Shared metric cards, navigation, charts, financing/auction calls to action, and related-listing blocks are excluded from the comparison while remaining visible on the website. Known deterministic fallback summaries are also excluded; custom source descriptions and non-template summaries remain eligible. Exact duplicate core content continues to fail the check.
+
+
+## ServerMonkey hardware source
+
+The server scraper reads the public Dell rack-server model catalogue and follows an exact matching model link to its product page. It only accepts identifiable product-configuration cards whose title matches every tracked model token. Where the seller labels a value as a starting price, the observation is marked `configuration_starting_price` and shown as such on the detail page; these are not guaranteed full-system quotes. ServerMonkey describes this part of its catalogue as refurbished unless a listing says otherwise. A 403 from the automated runner remains an access failure, not something the scraper attempts to bypass.
