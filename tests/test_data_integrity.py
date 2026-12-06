@@ -1,0 +1,115 @@
+import json
+from pathlib import Path
+
+import pytest
+from click.exceptions import ClickException
+
+import main as surplus_main
+
+
+class StubScraper:
+    def __init__(self, records):
+        self.records = records
+
+    def scrape(self):
+        return self.records
+
+    def close(self):
+        return None
+
+
+def _configure_data_dir(monkeypatch, tmp_path: Path) -> Path:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    monkeypatch.setattr(surplus_main, "DATA_DIR", data_dir)
+    return data_dir
+
+
+def test_empty_live_run_does_not_publish_leftover_demo_records(monkeypatch, tmp_path):
+    data_dir = _configure_data_dir(monkeypatch, tmp_path)
+    (data_dir / "pallets.json").write_text(json.dumps([{"title": "Synthetic pallet"}]))
+    (data_dir / "itad.json").write_text(json.dumps([{"model": "Synthetic server"}]))
+    (data_dir / "status.json").write_text(json.dumps({
+        "mode": "demo",
+        "datasets": {
+            "pallets": {"source": "synthetic_demo", "status": "demo"},
+            "itad": {"source": "synthetic_demo", "status": "demo"},
+        },
+    }))
+
+    monkeypatch.setattr(surplus_main, "PalletScraper", lambda: StubScraper([]))
+    monkeypatch.setattr(surplus_main, "ITADScraper", lambda: StubScraper([]))
+
+    with pytest.raises(ClickException, match="No fresh live records"):
+        surplus_main.collect_data(demo=False)
+
+    assert json.loads((data_dir / "pallets.json").read_text()) == []
+    assert json.loads((data_dir / "itad.json").read_text()) == []
+    status = json.loads((data_dir / "status.json").read_text())
+    assert status["mode"] == "live"
+    assert status["datasets"]["pallets"]["source"] == "none"
+    assert status["datasets"]["itad"]["source"] == "none"
+
+
+def test_partial_live_run_preserves_only_last_verified_live_feed(monkeypatch, tmp_path):
+    data_dir = _configure_data_dir(monkeypatch, tmp_path)
+    old_time = "2026-12-05T03:00:00+00:00"
+    old_pallets = [{"auction_id": "OLD-LIVE", "title": "Last live pallet"}]
+    old_itad = [{"model": "Last live server", "avg_market_price": 500.0}]
+
+    (data_dir / "pallets.json").write_text(json.dumps(old_pallets))
+    (data_dir / "itad.json").write_text(json.dumps(old_itad))
+    (data_dir / "status.json").write_text(json.dumps({
+        "mode": "live",
+        "datasets": {
+            "pallets": {"source": "live", "status": "fresh", "last_successful_fetch": old_time},
+            "itad": {"source": "live", "status": "fresh", "last_successful_fetch": old_time},
+        },
+    }))
+
+    new_pallets = [{"auction_id": "NEW-LIVE", "title": "Fresh live pallet"}]
+    monkeypatch.setattr(surplus_main, "PalletScraper", lambda: StubScraper(new_pallets))
+    monkeypatch.setattr(surplus_main, "ITADScraper", lambda: StubScraper([]))
+
+    pallets, itad, status = surplus_main.collect_data(demo=False)
+
+    assert pallets == new_pallets
+    assert itad == old_itad
+    assert status["datasets"]["pallets"]["status"] == "fresh"
+    assert status["datasets"]["pallets"]["source"] == "live"
+    assert status["datasets"]["itad"]["status"] == "stale"
+    assert status["datasets"]["itad"]["last_successful_fetch"] == old_time
+    assert json.loads((data_dir / "itad.json").read_text()) == old_itad
+
+
+def test_demo_records_are_explicitly_marked_as_synthetic(monkeypatch, tmp_path):
+    data_dir = _configure_data_dir(monkeypatch, tmp_path)
+    monkeypatch.setattr(surplus_main, "generate_demo_pallets", lambda count: [{"title": "Example"}])
+    monkeypatch.setattr(surplus_main, "generate_demo_itad", lambda count: [{"model": "Example server"}])
+
+    pallets, itad, status = surplus_main.collect_data(demo=True)
+
+    assert len(pallets) == 1
+    assert len(itad) == 1
+    assert status["mode"] == "demo"
+    assert status["datasets"]["pallets"]["source"] == "synthetic_demo"
+    assert status["datasets"]["itad"]["status"] == "demo"
+    assert (data_dir / "pallets.json").exists()
+
+
+def test_generated_pages_display_demo_data_warning(tmp_path):
+    from generators.site_generator import SiteGenerator
+
+    status = {
+        "mode": "demo",
+        "datasets": {
+            "pallets": {"status": "demo", "source": "synthetic_demo", "record_count": 1},
+            "itad": {"status": "demo", "source": "synthetic_demo", "record_count": 0},
+        },
+    }
+    generator = SiteGenerator(output_dir=str(tmp_path))
+    generator.generate([], [], data_status=status)
+
+    homepage = (tmp_path / "index.html").read_text()
+    assert "DEMO DATA" in homepage
+    assert "synthetic example records" in homepage
