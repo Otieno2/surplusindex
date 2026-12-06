@@ -12,6 +12,7 @@ Usage:
 
 import json
 import logging
+import math
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -77,6 +78,111 @@ def _read_previous_status() -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
+def _append_itad_price_history(
+    current_records: list[dict[str, Any]],
+    previous_records: list[dict[str, Any]],
+    *,
+    collected_at: str | None = None,
+    max_points: int = 365,
+) -> list[dict[str, Any]]:
+    """Attach one trustworthy daily asking-price snapshot to each fresh model.
+
+    Historical points are inherited only from a previously verified live feed
+    (the caller enforces provenance). Existing legacy points using avg_price
+    remain readable, while new points record the median and evidence counts.
+    Multiple successful runs on the same UTC date replace that date's point.
+    """
+    fallback_time = collected_at or datetime.now(timezone.utc).isoformat()
+    prior_by_model: dict[tuple[str, str], list[dict[str, Any]]] = {}
+
+    for previous in previous_records:
+        model = str(previous.get("model") or "").strip().casefold()
+        component = str(previous.get("component_type") or "").strip().casefold()
+        if not model:
+            continue
+        points = previous.get("price_history")
+        if isinstance(points, list):
+            prior_by_model[(component, model)] = [
+                dict(point) for point in points if isinstance(point, dict)
+            ]
+
+    def parse_observation_time(value: Any) -> datetime:
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            parsed = datetime.fromisoformat(fallback_time.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+
+    enriched: list[dict[str, Any]] = []
+    for source_record in current_records:
+        record = dict(source_record)
+        model_key = (
+            str(record.get("component_type") or "").strip().casefold(),
+            str(record.get("model") or "").strip().casefold(),
+        )
+        points_by_date: dict[str, dict[str, Any]] = {}
+
+        for old_point in prior_by_model.get(model_key, []):
+            raw_price = old_point.get(
+                "median_asking_price",
+                old_point.get("avg_price"),
+            )
+            try:
+                price = float(raw_price)
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(price) or price <= 0:
+                continue
+            date_value = str(old_point.get("date") or "")[:10]
+            try:
+                datetime.strptime(date_value, "%Y-%m-%d")
+            except ValueError:
+                continue
+            normalized = dict(old_point)
+            normalized["median_asking_price"] = round(price, 2)
+            normalized.setdefault("avg_price", round(price, 2))
+            points_by_date[date_value] = normalized
+
+        raw_current_price = record.get(
+            "median_asking_price",
+            record.get("avg_market_price"),
+        )
+        try:
+            current_price = float(raw_current_price)
+        except (TypeError, ValueError):
+            current_price = 0.0
+
+        if (
+            record.get("currency") == "USD"
+            and math.isfinite(current_price)
+            and current_price > 0
+        ):
+            observed_at = parse_observation_time(record.get("last_updated") or fallback_time)
+            date_value = observed_at.date().isoformat()
+            snapshot = {
+                "date": date_value,
+                "observed_at": observed_at.isoformat(),
+                "median_asking_price": round(current_price, 2),
+                # Compatibility for already-shipped chart data and consumers.
+                "avg_price": round(current_price, 2),
+                "min_price": record.get("min_price"),
+                "max_price": record.get("max_price"),
+                "active_listings": int(record.get("active_listings") or 0),
+                "price_sources": int(record.get("price_sources") or 0),
+                "currency": "USD",
+                "data_basis": "active_listing_asking_prices",
+            }
+            points_by_date[date_value] = snapshot
+
+        history = [points_by_date[key] for key in sorted(points_by_date)]
+        record["price_history"] = history[-max(1, int(max_points)):]
+        enriched.append(record)
+
+    return enriched
+
+
 def collect_data(
     *,
     demo: bool,
@@ -95,6 +201,14 @@ def collect_data(
     previous_datasets = previous_status.get("datasets", {})
     if not isinstance(previous_datasets, dict):
         previous_datasets = {}
+    previous_itad_entry = previous_datasets.get("itad", {})
+    previous_itad_was_live = (
+        isinstance(previous_itad_entry, dict)
+        and previous_itad_entry.get("source") == "live"
+    )
+    # Read the prior file before a fresh scrape overwrites it. Synthetic/demo
+    # history is deliberately not eligible for carry-forward into live data.
+    previous_live_itad = _read_records("itad") if previous_itad_was_live else []
 
     if demo:
         logger.warning("DEMO MODE: writing synthetic records. Do not present these as live market data.")
@@ -148,6 +262,12 @@ def collect_data(
 
             if fresh_records:
                 records = fresh_records
+                if name == "itad":
+                    records = _append_itad_price_history(
+                        records,
+                        previous_live_itad,
+                        collected_at=now,
+                    )
                 _write_dataset(name, records)
                 dataset_status[name] = {
                     "status": "fresh",
