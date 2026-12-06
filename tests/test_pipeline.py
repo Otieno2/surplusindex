@@ -8,7 +8,9 @@ from scrapers.itad_scraper import ITADScraper
 from scrapers.pallet_scraper import PalletScraper
 
 
-def test_live_itad_record_renders_without_demo_only_fields(tmp_path: Path) -> None:
+def test_live_itad_record_renders_without_demo_only_fields(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
+    monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
     scraper = ITADScraper(delay_range=(0, 0))
     scraper.fetch_page = lambda url: BeautifulSoup(
         '<article class="product-card"><h2 class="product-title">Dell PowerEdge R740 Server</h2>'
