@@ -234,3 +234,114 @@ def test_itad_warns_once_when_ebay_credentials_are_missing(monkeypatch, caplog) 
     assert scraper._search_ebay_listings("Dell PowerEdge R740") == []
     assert scraper._search_ebay_listings("Dell PowerEdge R640") == []
     assert caplog.text.count("eBay Browse API is disabled") == 1
+
+
+
+def test_servermonkey_catalog_follows_model_page_and_labels_starting_price(monkeypatch) -> None:
+    monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
+    monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
+    scraper = ITADScraper(delay_range=(0, 0))
+    catalogue_url = "https://www.servermonkey.com/dell-rack-server"
+    detail_url = (
+        "https://www.servermonkey.com/servers/refurbished-dell/"
+        "dell-poweredge-14th-generation/rackmount-servers/dell-poweredge-r740.html"
+    )
+    calls: list[str] = []
+    catalogue_html = """
+    <nav>
+      <a href="/servers/refurbished-dell/dell-poweredge-14th-generation/rackmount-servers/dell-poweredge-r740.html">
+        Dell PowerEdge R740
+      </a>
+      <a href="/servers/refurbished-dell/dell-poweredge-14th-generation/rackmount-servers/dell-poweredge-r640.html">
+        Dell PowerEdge R640
+      </a>
+    </nav>
+    """
+    detail_html = """
+    <main>
+      <ul class="productGrid">
+        <li class="product">
+          <article data-entity-id="740-16">
+            <a href="/r740-16x25">
+              <h2 class="product-title">Refurbished Dell PowerEdge R740 16x2.5</h2>
+            </a>
+            <span class="price">730.00</span>
+            <span class="currency" data-currency="USD"></span>
+            <span>Starting price</span>
+          </article>
+        </li>
+        <li class="product">
+          <article data-entity-id="740-8">
+            <a href="/r740-8x35">
+              <h2 class="product-title">Refurbished Dell PowerEdge R740 8x3.5</h2>
+            </a>
+            <span class="price">$525.00</span>
+          </article>
+        </li>
+        <li class="product">
+          <article data-entity-id="640-8">
+            <a href="/r640-8x25">
+              <h2 class="product-title">Refurbished Dell PowerEdge R640 8x2.5</h2>
+            </a>
+            <span class="price">$610.00</span>
+          </article>
+        </li>
+      </ul>
+    </main>
+    """
+
+    def fetch_page(url: str):
+        calls.append(url)
+        if url == catalogue_url:
+            return BeautifulSoup(catalogue_html, "lxml")
+        if url == detail_url:
+            return BeautifulSoup(detail_html, "lxml")
+        return None
+
+    scraper.fetch_page = fetch_page
+    record = scraper._scrape_model("Dell PowerEdge R740", "servers")
+
+    assert record is not None
+    assert record["active_listings"] == 2
+    assert {item["price"] for item in record["price_observations"]} == {730.0, 525.0}
+    assert {item["price_basis"] for item in record["price_observations"]} == {
+        "configuration_starting_price"
+    }
+    assert {item["condition_group"] for item in record["price_observations"]} == {
+        "refurbished"
+    }
+    assert all(item["source"] == "servermonkey" for item in record["price_observations"])
+    assert detail_url in calls
+    assert calls.count(catalogue_url) == 1
+    assert calls.count(detail_url) == 1
+    assert not any("/search?type=product" in url for url in calls)
+
+
+def test_servermonkey_model_lookup_requires_all_model_tokens() -> None:
+    catalogue = BeautifulSoup(
+        """
+        <a href="/r740.html">Dell PowerEdge R740</a>
+        <a href="/r640.html">Dell PowerEdge R640</a>
+        """,
+        "lxml",
+    )
+
+    assert ITADScraper._find_model_page_url(
+        catalogue,
+        "Dell PowerEdge R740",
+        "https://www.servermonkey.com",
+    ) == "https://www.servermonkey.com/r740.html"
+    assert ITADScraper._find_model_page_url(
+        catalogue,
+        "Dell PowerEdge R750",
+        "https://www.servermonkey.com",
+    ) is None
+
+    hpe_catalogue = BeautifulSoup(
+        '<a href="/dl380.html">HPE ProLiant DL380</a>',
+        "lxml",
+    )
+    assert ITADScraper._matches_model(
+        "HP ProLiant DL380",
+        hpe_catalogue.get_text(" ", strip=True),
+    )
