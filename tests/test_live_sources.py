@@ -116,3 +116,72 @@ def test_ebay_campaign_header_uses_returned_affiliate_url(monkeypatch) -> None:
     assert request_headers["X-EBAY-C-ENDUSERCTX"].startswith("affiliateCampaignId=1234567890")
     assert listings[0]["affiliate_tracked"] is True
     assert listings[0]["listing_url"].endswith("campid=1234567890")
+
+
+
+def test_itad_price_record_separates_condition_groups() -> None:
+    scraper = ITADScraper(delay_range=(0, 0))
+    scraper._search_ebay_listings = lambda model: [
+        {
+            "source": "eBay",
+            "title": "Dell PowerEdge R740 Server - Used",
+            "price": 100.0,
+            "currency": "USD",
+            "condition": "Used",
+            "listing_url": "https://example.test/used-100",
+            "listing_id": "used-100",
+        },
+        {
+            "source": "eBay",
+            "title": "Dell PowerEdge R740 Server - Certified Refurbished",
+            "price": 180.0,
+            "currency": "USD",
+            "condition": "Certified Refurbished",
+            "listing_url": "https://example.test/refurb-180",
+            "listing_id": "refurb-180",
+        },
+    ]
+
+    def fetch_page(url: str):
+        if "pcliquidations.com" in url:
+            html = """
+            <article class="product-card">
+              <h2 class="product-title">Dell PowerEdge R740 Server</h2>
+              <span class="condition">Used - Good</span>
+              <span class="price">$120.00</span>
+              <a href="/used-120">Details</a>
+            </article>
+            """
+        else:
+            html = """
+            <article class="product-card">
+              <h2 class="product-title">Dell PowerEdge R740 Server</h2>
+              <span class="condition">Refurbished</span>
+              <span class="price">$200.00</span>
+              <a href="/refurb-200">Details</a>
+            </article>
+            """
+        return BeautifulSoup(html, "lxml")
+
+    scraper.fetch_page = fetch_page
+    record = scraper._scrape_model("Dell PowerEdge R740", "servers")
+
+    assert record is not None
+    assert record["active_listings"] == 4
+    assert record["median_asking_price"] == 150.0
+    groups = {item["condition_group"]: item for item in record["condition_breakdown"]}
+    assert groups["used"]["listing_count"] == 2
+    assert groups["used"]["median_asking_price"] == 110.0
+    assert groups["refurbished"]["listing_count"] == 2
+    assert groups["refurbished"]["median_asking_price"] == 190.0
+    assert all(item.get("condition_group") for item in record["price_observations"])
+
+
+def test_itad_condition_normalizer_is_conservative() -> None:
+    assert ITADScraper._condition_group("New") == "new"
+    assert ITADScraper._condition_group("Open Box") == "open_box"
+    assert ITADScraper._condition_group("Certified Refurbished") == "refurbished"
+    assert ITADScraper._condition_group("Used - Good") == "used"
+    assert ITADScraper._condition_group("For parts or not working") == "for_parts"
+    assert ITADScraper._condition_group("Seller grade B") == "other"
+    assert ITADScraper._condition_group("") == "unspecified"
