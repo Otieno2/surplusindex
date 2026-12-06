@@ -131,7 +131,9 @@ class ITADScraper(BaseScraper):
     SOURCES = {
         "pcliquidations": {
             "base_url": "https://www.pcliquidations.com",
-            "search_path": "/search?query=",
+            "search_path": "/refurbished-servers",
+            "search_by_model": False,
+            "categories": ("servers",),
         },
         "servermonkey": {
             "base_url": "https://www.servermonkey.com",
@@ -343,9 +345,20 @@ class ITADScraper(BaseScraper):
         """Build a price record from matching, currency-consistent observations."""
         observations = self._search_ebay_listings(model)
 
+        page_cache = getattr(self, "_itad_source_page_cache", None)
+        if page_cache is None:
+            page_cache = self._itad_source_page_cache = {}
+
         for source_name, config in self.SOURCES.items():
-            url = config["base_url"] + config["search_path"] + requests.utils.quote(model)
-            soup = self.fetch_page(url)
+            allowed_categories = config.get("categories")
+            if allowed_categories and category not in allowed_categories:
+                continue
+            url = config["base_url"] + config["search_path"]
+            if config.get("search_by_model", True):
+                url += requests.utils.quote(model)
+            if url not in page_cache:
+                page_cache[url] = self.fetch_page(url)
+            soup = page_cache[url]
             if soup is None:
                 continue
             observations.extend(
@@ -470,6 +483,12 @@ class ITADScraper(BaseScraper):
         client_id = os.getenv("EBAY_CLIENT_ID")
         client_secret = os.getenv("EBAY_CLIENT_SECRET")
         if not client_id or not client_secret:
+            if not getattr(self, "_ebay_credentials_warning_logged", False):
+                logger.warning(
+                    "eBay Browse API is disabled: configure EBAY_CLIENT_ID and "
+                    "EBAY_CLIENT_SECRET as GitHub Actions secrets to enable this source."
+                )
+                self._ebay_credentials_warning_logged = True
             return []
 
         headers = {

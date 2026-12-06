@@ -185,3 +185,52 @@ def test_itad_condition_normalizer_is_conservative() -> None:
     assert ITADScraper._condition_group("For parts or not working") == "for_parts"
     assert ITADScraper._condition_group("Seller grade B") == "other"
     assert ITADScraper._condition_group("") == "unspecified"
+
+
+
+def test_pcliquidations_uses_public_catalogue_and_caches_page(monkeypatch) -> None:
+    monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
+    monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
+    scraper = ITADScraper(delay_range=(0, 0))
+    calls: list[str] = []
+    html = """
+    <ul class="products">
+      <li class="product-item" data-product-id="165230">
+        <a href="/dell-poweredge-r740-rack/p/165230">
+          <h2 class="product-title">Dell PowerEdge R740 Rackmount Server</h2>
+          <span class="price">$999.00</span>
+        </a>
+      </li>
+    </ul>
+    """
+
+    def fetch_page(url: str):
+        calls.append(url)
+        if url == "https://www.pcliquidations.com/refurbished-servers":
+            return BeautifulSoup(html, "lxml")
+        return None
+
+    scraper.fetch_page = fetch_page
+
+    r740 = scraper._scrape_model("Dell PowerEdge R740", "servers")
+    r640 = scraper._scrape_model("Dell PowerEdge R640", "servers")
+
+    assert r740 is not None
+    assert r740["active_listings"] == 1
+    assert r740["price_observations"][0]["price"] == 999.0
+    assert r740["price_observations"][0]["listing_url"] == (
+        "https://www.pcliquidations.com/dell-poweredge-r740-rack/p/165230"
+    )
+    assert r640 is None
+    assert calls.count("https://www.pcliquidations.com/refurbished-servers") == 1
+    assert not any("/search?query=" in url for url in calls)
+
+
+def test_itad_warns_once_when_ebay_credentials_are_missing(monkeypatch, caplog) -> None:
+    monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
+    monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
+    scraper = ITADScraper(delay_range=(0, 0))
+
+    assert scraper._search_ebay_listings("Dell PowerEdge R740") == []
+    assert scraper._search_ebay_listings("Dell PowerEdge R640") == []
+    assert caplog.text.count("eBay Browse API is disabled") == 1
