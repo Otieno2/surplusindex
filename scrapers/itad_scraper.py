@@ -137,7 +137,10 @@ class ITADScraper(BaseScraper):
         },
         "servermonkey": {
             "base_url": "https://www.servermonkey.com",
-            "search_path": "/search?type=product&q=",
+            "search_path": "/dell-rack-server",
+            "search_by_model": False,
+            "model_detail_pages": True,
+            "categories": ("servers",),
         },
     }
 
@@ -183,7 +186,38 @@ class ITADScraper(BaseScraper):
 
     @staticmethod
     def _model_tokens(value: str) -> set[str]:
-        return set(re.findall(r"[a-z0-9]+", value.lower()))
+        tokens = set(re.findall(r"[a-z0-9]+", value.lower()))
+        # ServerMonkey labels Hewlett Packard Enterprise as HPE while the
+        # tracked catalogue historically uses HP.
+        if "hpe" in tokens:
+            tokens.remove("hpe")
+            tokens.add("hp")
+        return tokens
+
+    @classmethod
+    def _find_model_page_url(
+        cls,
+        catalogue: BeautifulSoup,
+        model: str,
+        base_url: str,
+    ) -> str | None:
+        """Find a direct product/model page link using the strict model matcher."""
+        matches: list[str] = []
+        for anchor in catalogue.select("a[href]"):
+            label = anchor.get_text(" ", strip=True) or str(
+                anchor.get("title") or anchor.get("aria-label") or ""
+            )
+            if not cls._matches_model(model, label):
+                continue
+            href = str(anchor.get("href") or "").strip()
+            if not href or href.startswith(("#", "javascript:", "mailto:")):
+                continue
+            url = urljoin(base_url, href)
+            if url.rstrip("/") == base_url.rstrip("/"):
+                continue
+            if url not in matches:
+                matches.append(url)
+        return matches[0] if matches else None
 
     @classmethod
     def _matches_model(cls, model: str, title: str) -> bool:
@@ -353,22 +387,52 @@ class ITADScraper(BaseScraper):
             allowed_categories = config.get("categories")
             if allowed_categories and category not in allowed_categories:
                 continue
-            url = config["base_url"] + config["search_path"]
-            if config.get("search_by_model", True):
-                url += requests.utils.quote(model)
-            if url not in page_cache:
-                page_cache[url] = self.fetch_page(url)
-            soup = page_cache[url]
+            catalogue_url = config["base_url"] + config["search_path"]
+            if catalogue_url not in page_cache:
+                page_cache[catalogue_url] = self.fetch_page(catalogue_url)
+            catalogue = page_cache[catalogue_url]
+            if catalogue is None:
+                continue
+
+            if config.get("model_detail_pages"):
+                product_url = self._find_model_page_url(
+                    catalogue,
+                    model,
+                    config["base_url"],
+                )
+                if not product_url:
+                    logger.info(
+                        "%s catalogue has no exact model page for %s",
+                        source_name,
+                        model,
+                    )
+                    continue
+                if product_url not in page_cache:
+                    page_cache[product_url] = self.fetch_page(product_url)
+                soup = page_cache[product_url]
+            else:
+                soup = catalogue
+                product_url = catalogue_url
+
             if soup is None:
                 continue
-            observations.extend(
-                self._extract_html_observations(
-                    soup,
-                    source_name,
-                    config["base_url"],
-                    model,
-                )
+
+            source_observations = self._extract_html_observations(
+                soup,
+                source_name,
+                config["base_url"],
+                model,
             )
+            if config.get("model_detail_pages"):
+                for item in source_observations:
+                    item["price_basis"] = "configuration_starting_price"
+                    item["price_note"] = (
+                        "Seller-published starting price for a configurable server chassis"
+                    )
+                    if ITADScraper._condition_group(item.get("condition")) == "unspecified":
+                        if "refurbished" in str(item.get("title", "")).casefold():
+                            item["condition"] = "Refurbished"
+            observations.extend(source_observations)
 
         # The current UI and index use USD. Do not combine currencies without a
         # dated exchange-rate conversion service and an explicit conversion note.
@@ -455,11 +519,12 @@ class ITADScraper(BaseScraper):
             )[:100],
             "price_history": [],
             "market_demand_rating": "Not rated",
-            "price_method": "overall median asking price across matching active listings; condition-specific medians are shown separately",
+            "price_method": "overall median of source-reported asking and configuration starting prices; condition-specific medians are shown separately",
             "data_note": (
                 "Asking prices are not completed-sale prices. "
-                "The overall median may combine different conditions; use the condition breakdown for like-for-like comparisons. "
-                "Configuration, shipping, taxes, and included components may also differ."
+                "Some ServerMonkey observations are seller-published starting prices for configurable server chassis, not fixed full-system quotes. "
+                "The overall median may combine different conditions and price bases; inspect each listing's price-basis label and configuration before comparing. "
+                "Shipping, taxes, and included components may also differ."
             ),
             "last_updated": datetime.now(timezone.utc).isoformat(),
             "slug": re.sub(r"[^a-z0-9]+", "-", model.lower()).strip("-"),
