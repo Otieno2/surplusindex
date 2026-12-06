@@ -226,8 +226,8 @@ def test_hardware_page_renders_daily_median_history_chart(tmp_path: Path) -> Non
         encoding="utf-8"
     )
 
-    assert "Observed Asking-Price History" in page
-    assert "Daily all-condition median of matching active listing asking prices" in page
+    assert "Observed Price History" in page
+    assert "Daily all-condition median of matching seller price observations" in page
     assert "historyPoints.map(h => h.date)" in page
     assert "h.median_asking_price ?? h.avg_price" in page
     assert "Matching listings:" in page

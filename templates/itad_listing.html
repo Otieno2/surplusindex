@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 
-{% block title %}{{ record.model }} Asking Price Index{% endblock %}
+{% block title %}{{ record.model }} Observed Price Index{% endblock %}
 {% block canonical %}hardware/{{ record.slug }}.html{% endblock %}
-{% block meta_desc %}Observed asking prices for {{ record.model }}: median ${{ "%.0f" | format(record.median_asking_price) }} USD from {{ record.active_listings }} matching active listings. Asking prices are not completed-sale prices.{% endblock %}
+{% block meta_desc %}Observed seller prices for {{ record.model }}: all-condition median ${{ "%.0f" | format(record.median_asking_price) }} USD from {{ record.active_listings }} matching source records. Values may include configuration starting prices; they are not completed-sale prices.{% endblock %}
 
 {% block content %}
 <!-- Breadcrumb -->
@@ -18,7 +18,7 @@
 <div class="mb-6">
   <h1 class="text-2xl font-bold text-surface-900">{{ record.model }}</h1>
   <div class="flex items-center gap-2 mt-2">
-    <span class="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full">Observed Asking Prices</span>
+    <span class="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full">Observed Seller Prices</span>
     <span class="text-xs bg-surface-100 text-surface-600 px-2 py-0.5 rounded-full">{{ record.component_type | title }}</span>
     <span class="text-xs bg-surface-100 text-surface-600 px-2 py-0.5 rounded-full">{{ record.price_sources }} source(s)</span>
   </div>
@@ -27,7 +27,7 @@
 <!-- Observed Price Data -->
 <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
   <div class="bg-white rounded-xl border border-blue-200 bg-blue-50 p-4">
-    <p class="text-xs font-medium text-blue-700 uppercase">Median Asking Price</p>
+    <p class="text-xs font-medium text-blue-700 uppercase">Median Observed Price</p>
     <p class="text-2xl font-bold text-blue-800 data-cell mt-1">${{ "%.2f" | format(record.median_asking_price) }}</p>
     <p class="text-xs text-blue-700 mt-1">{{ record.currency }} listing prices</p>
   </div>
@@ -39,7 +39,7 @@
   <div class="bg-white rounded-xl border border-surface-200 p-4">
     <p class="text-xs font-medium text-surface-500 uppercase">Matching Listings</p>
     <p class="text-2xl font-bold text-surface-900 data-cell mt-1">{{ record.active_listings }}</p>
-    <p class="text-xs text-surface-500 mt-1">Observed asking prices</p>
+    <p class="text-xs text-surface-500 mt-1">Asking or configuration starting prices</p>
   </div>
   <div class="bg-white rounded-xl border border-surface-200 p-4">
     <p class="text-xs font-medium text-surface-500 uppercase">Data Sources</p>
@@ -54,7 +54,7 @@
     <h2 class="font-bold text-surface-900">How this price is calculated</h2>
   </div>
   <div class="p-5 text-sm text-surface-600 space-y-2">
-    <p>The headline price is the median of {{ record.active_listings }} model-matched active listing asking price(s), in {{ record.currency }}.</p>
+    <p>The headline is the median of {{ record.active_listings }} model-matched seller price observation(s), in {{ record.currency }}. These may include ordinary listing prices and configuration starting prices.</p>
     <p>Only listings whose titles match the tracked model are included. Prices in other currencies are excluded rather than mixed without an exchange-rate conversion.</p>
     <p>Listings can have different conditions. Use the condition-specific medians below when comparing like-for-like hardware; "Other" and "Unspecified" are not assumed to be equivalent to used or refurbished.</p>
     <p class="text-amber-800 bg-amber-50 rounded-lg p-3">{{ record.data_note }}</p>
@@ -74,7 +74,7 @@
         <tr>
           <th class="px-4 py-3 text-left">Condition group</th>
           <th class="px-4 py-3 text-right">Listings</th>
-          <th class="px-4 py-3 text-right">Median ask</th>
+          <th class="px-4 py-3 text-right">Median observed</th>
           <th class="px-4 py-3 text-right">Observed range</th>
         </tr>
       </thead>
@@ -99,7 +99,7 @@
     <h2 class="font-bold text-surface-900">Observed listings</h2>
     <p class="text-xs text-surface-500 mt-1">Individual source records behind the current index</p>
     {% if record.price_observations | selectattr("affiliate_tracked") | list %}
-    <p class="text-xs text-surface-600 bg-surface-50 rounded-md p-2 mt-3">Disclosure: Some links below are affiliate links. SurplusIndex may earn a commission if you make a purchase through them. This does not change the displayed asking prices or how the median is calculated.</p>
+    <p class="text-xs text-surface-600 bg-surface-50 rounded-md p-2 mt-3">Disclosure: Some links below are affiliate links. SurplusIndex may earn a commission if you make a purchase through them. This does not change the displayed source prices or how the median is calculated.</p>
     {% endif %}
   </div>
   <div class="overflow-x-auto">
@@ -109,7 +109,7 @@
           <th class="px-4 py-3 text-left">Listing</th>
           <th class="px-4 py-3 text-left">Source</th>
           <th class="px-4 py-3 text-left">Condition</th>
-          <th class="px-4 py-3 text-right">Asking price</th>
+          <th class="px-4 py-3 text-right">Observed price</th>
           <th class="px-4 py-3 text-right">Link</th>
         </tr>
       </thead>
@@ -122,7 +122,12 @@
             {{ item.condition }}
             <span class="block text-xs text-surface-400">{{ item.condition_group | replace("_", " ") | title }}</span>
           </td>
-          <td class="px-4 py-3 text-right data-cell font-semibold">${{ "%.2f" | format(item.price) }} {{ item.currency }}</td>
+          <td class="px-4 py-3 text-right data-cell font-semibold">
+            ${{ "%.2f" | format(item.price) }} {{ item.currency }}
+            {% if item.price_basis == "configuration_starting_price" %}
+            <span class="block text-xs font-normal text-amber-700">Configuration starting price</span>
+            {% endif %}
+          </td>
           <td class="px-4 py-3 text-right">
             {% if item.listing_url %}
               {% if item.affiliate_tracked %}
@@ -148,9 +153,9 @@
 
 <!-- Price History Chart -->
 <div class="bg-white rounded-xl border border-surface-200 p-5 mb-8">
-  <h2 class="font-bold text-surface-900 mb-1">Observed Asking-Price History</h2>
+  <h2 class="font-bold text-surface-900 mb-1">Observed Price History</h2>
   <p class="text-xs text-surface-500 mb-4">
-    Daily all-condition median of matching active listing asking prices, in USD. These are not completed-sale prices; shifts in listing condition mix can also affect this trend.
+    Daily all-condition median of matching seller price observations, in USD. Some sources report configuration starting prices rather than fixed complete-system quotes; shifts in condition or price-basis mix can affect this trend.
   </p>
   {% if record.price_history %}
   <canvas id="priceHistoryChart" height="150"></canvas>
@@ -231,7 +236,7 @@ new Chart(ctx, {
   data: {
     labels: historyPoints.map(h => h.date),
     datasets: [{
-      label: 'All-condition median asking price (USD)',
+      label: 'All-condition median observed price (USD)',
       data: historyPoints.map(h => h.median_asking_price ?? h.avg_price),
       borderColor: '#3b82f6',
       backgroundColor: 'rgba(59, 130, 246, 0.1)',
