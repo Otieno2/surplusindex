@@ -49,11 +49,16 @@ class SiteGenerator:
         self,
         pallet_data: list[dict[str, Any]],
         itad_data: list[dict[str, Any]],
+        data_status: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Generate the full static site.
 
         Returns stats about the generation process.
         """
+        # Jinja environment globals are inherited by every page template, so
+        # visitors see whether figures are live, stale, unavailable, or demo.
+        self.env.globals["data_status"] = data_status or {}
+
         self._prepare_output_dir()
 
         stats = {
