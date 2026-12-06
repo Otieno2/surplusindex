@@ -191,6 +191,24 @@ class ITADScraper(BaseScraper):
         return bool(required) and required.issubset(available)
 
     @staticmethod
+    def _condition_group(condition: Any) -> str:
+        """Map a source condition label into a conservative comparison group."""
+        value = re.sub(r"[\\s_-]+", " ", str(condition or "").casefold()).strip()
+        if not value or value in {"unspecified", "unknown", "n/a", "na", "none", "not specified"}:
+            return "unspecified"
+        if re.search(r"\\b(for parts|parts only|not working|salvage|as is)\\b", value):
+            return "for_parts"
+        if re.search(r"\\b(open box|openbox)\\b", value):
+            return "open_box"
+        if re.search(r"\\b(refurbished|refurb|reconditioned|remanufactured|renewed)\\b", value):
+            return "refurbished"
+        if re.search(r"\\b(new|brand new)\\b", value):
+            return "new"
+        if re.search(r"\\b(used|pre owned|preowned|second hand|secondhand|like new|excellent|very good|good|acceptable|fair)\\b", value):
+            return "used"
+        return "other"
+
+    @staticmethod
     def _parse_price_and_currency(
         raw_value: str,
         currency_hint: str | None = None,
