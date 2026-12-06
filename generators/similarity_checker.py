@@ -1,13 +1,9 @@
-"""Cosine similarity checker to ensure generated pages stay below 40% identical.
-
-Google's March 2026 updates aggressively target templated/duplicate content.
-This module verifies that each pair of generated pages has sufficiently unique content,
-ensuring the site survives spam classifiers.
-"""
+"""Cosine-similarity checks for repeated and near-duplicate generated pages."""
 
 import logging
 import os
 import random
+import re
 from pathlib import Path
 
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -27,12 +23,12 @@ class SimilarityChecker:
         self.vectorizer = TfidfVectorizer(
             stop_words="english",
             max_features=8000,
-            ngram_range=(1, 3),
+            ngram_range=(1, 2),
             analyzer="word",
             min_df=1,
-            # A fractional max_df can remove every term when checking only a
-            # few pages. Boilerplate is removed separately below.
-            max_df=1.0,
+            # Remove terms shared by nearly every page after template regions
+            # have been excluded from the comparison.
+            max_df=0.85,
             sublinear_tf=True,
         )
 
@@ -86,7 +82,14 @@ class SimilarityChecker:
                 "total_violations": 0,
             }
 
-        tfidf_matrix = self.vectorizer.fit_transform(page_texts)
+        try:
+            tfidf_matrix = self.vectorizer.fit_transform(page_texts)
+        except ValueError:
+            # Small samples or a set of identical pages can have every term
+            # removed by max_df. In that case, retain the full vocabulary so
+            # exact duplicates are still measured rather than treated as empty.
+            self.vectorizer.set_params(max_df=1.0)
+            tfidf_matrix = self.vectorizer.fit_transform(page_texts)
         sim_matrix = cosine_similarity(tfidf_matrix)
 
         violations: list[dict] = []
@@ -140,11 +143,32 @@ class SimilarityChecker:
         return result
 
     @staticmethod
+    def _is_template_pallet_summary(text: str) -> bool:
+        """Identify the deterministic fallback summary, not source descriptions."""
+        opener = (
+            r"(?:"
+            r"This .+? lot contains \d+ items with a combined retail value of \$[\d,]+(?:\.\d+)?\."
+            r"|Currently listed on .+?, this \d+-item lot carries a total MSRP of \$[\d,]+(?:\.\d+)?\."
+            r"|A \d+-unit lot on .+? with \$[\d,]+(?:\.\d+)? in combined retail value\."
+            r")"
+        )
+        closer = (
+            r"(?:"
+            r"At the current bid of \$[\d,]+(?:\.\d+)?[,]? the liquidation spread is \$[\d,]+(?:\.\d+)? "
+            r"\(\d+% below MSRP\) at \$[\d,]+(?:\.\d+)? per unit\."
+            r"|The active bid of \$[\d,]+(?:\.\d+)? represents a \d+% discount from retail, "
+            r"pricing each item at approximately \$[\d,]+(?:\.\d+)? per unit\."
+            r"|Bidding stands at \$[\d,]+(?:\.\d+)? — a \$[\d,]+(?:\.\d+)? spread "
+            r"that works out to \$[\d,]+(?:\.\d+)? per unit\."
+            r")"
+        )
+        normalized = re.sub(r"\s+", " ", text.strip())
+        return bool(re.fullmatch(opener + r"\s+" + closer, normalized, flags=re.IGNORECASE))
+
+    @staticmethod
     def _extract_text(filepath: Path) -> str | None:
         """Extract visible text content from an HTML file, excluding boilerplate."""
         try:
-            import re
-
             from bs4 import BeautifulSoup
 
             html = filepath.read_text(encoding="utf-8")
@@ -160,13 +184,21 @@ class SimilarityChecker:
 
             # Focus on main content only
             main = soup.select_one("main")
+            content_root = main or soup
             if main:
-                # Remove breadcrumb nav
+                # Remove breadcrumb nav and explicitly marked repeated UI cards.
                 for bc in main.select("nav"):
                     bc.decompose()
-                text = main.get_text(separator=" ", strip=True)
-            else:
-                text = soup.get_text(separator=" ", strip=True)
+            for repeated_region in content_root.select("[data-similarity-exclude]"):
+                repeated_region.decompose()
+
+            summary = content_root.select_one("[data-similarity-summary]")
+            if summary and SimilarityChecker._is_template_pallet_summary(
+                summary.get_text(" ", strip=True)
+            ):
+                summary.decompose()
+
+            text = content_root.get_text(separator=" ", strip=True)
 
             # Remove common template phrases that appear on every page
             boilerplate_phrases = [

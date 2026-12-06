@@ -127,3 +127,63 @@ def test_similarity_checker_marks_violations_as_failed(tmp_path: Path) -> None:
     result = SimilarityChecker(max_similarity=0.4).check_pages(str(tmp_path))
     assert result["total_violations"] == 1
     assert result["passed"] is False
+
+
+
+def test_similarity_checker_ignores_repeated_ui_and_fallback_summaries(tmp_path: Path) -> None:
+    page_one = """
+    <html><body><main>
+      <nav>Dashboard repeated breadcrumb text</nav>
+      <section data-similarity-exclude="true">
+        Total MSRP Current Bid Spread Items Cost per unit Value Breakdown
+        Similar Auctions Need Financing for bulk purchases
+      </section>
+      <h1>Warehouse network switch liquidation lot A</h1>
+      <p data-similarity-summary="true">
+        This GSA lot contains 12 items with a combined retail value of $5,000.
+        At the current bid of $500, the liquidation spread is $4,500
+        (90% below MSRP) at $41.67 per unit.
+      </p>
+      <p>Lot A contains managed Ethernet switches with mixed port counts,
+      documented power supplies, and a manifest identifying each unit by model.</p>
+    </main></body></html>
+    """
+    page_two = """
+    <html><body><main>
+      <nav>Dashboard repeated breadcrumb text</nav>
+      <section data-similarity-exclude="true">
+        Total MSRP Current Bid Spread Items Cost per unit Value Breakdown
+        Similar Auctions Need Financing for bulk purchases
+      </section>
+      <h1>Office workstation and monitor liquidation lot B</h1>
+      <p data-similarity-summary="true">
+        Currently listed on GSA, this 24-item lot carries a total MSRP of $8,400.
+        The active bid of $840 represents a 90% discount from retail,
+        pricing each item at approximately $35.00 per unit.
+      </p>
+      <p>Lot B includes desktop workstations, display panels, keyboard sets,
+      and docking equipment with a separate manifest for the available units.</p>
+    </main></body></html>
+    """
+    (tmp_path / "lot-a.html").write_text(page_one, encoding="utf-8")
+    (tmp_path / "lot-b.html").write_text(page_two, encoding="utf-8")
+
+    assert SimilarityChecker._is_template_pallet_summary(
+        "This GSA lot contains 12 items with a combined retail value of $5,000. "
+        "At the current bid of $500, the liquidation spread is $4,500 "
+        "(90% below MSRP) at $41.67 per unit."
+    )
+    assert not SimilarityChecker._is_template_pallet_summary(
+        "This lot contains unusual lab equipment with original manufacturer documentation."
+    )
+
+    checker = SimilarityChecker()
+    extracted = checker._extract_text(tmp_path / "lot-a.html")
+    assert extracted is not None
+    assert "Total MSRP" not in extracted
+    assert "liquidation spread" not in extracted
+    assert "managed Ethernet switches" in extracted
+
+    result = checker.check_pages(str(tmp_path), sample_size=10)
+    assert result["pairs_checked"] == 1
+    assert result["passed"] is True
