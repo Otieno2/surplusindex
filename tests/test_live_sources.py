@@ -45,19 +45,75 @@ def test_gsa_api_payload_is_normalized() -> None:
     assert records[0]["source_url"].endswith("A1/7")
 
 
-def test_ebay_browse_results_are_used_when_credentials_exist(monkeypatch) -> None:
+def test_ebay_browse_results_require_exact_model_and_keep_listing_evidence(monkeypatch) -> None:
     monkeypatch.setenv("EBAY_CLIENT_ID", "client")
     monkeypatch.setenv("EBAY_CLIENT_SECRET", "secret")
+    monkeypatch.delenv("EBAY_CAMPAIGN_ID", raising=False)
     scraper = ITADScraper(delay_range=(0, 0))
     token_response = Mock()
     token_response.json.return_value = {"access_token": "token"}
     token_response.raise_for_status.return_value = None
     search_response = Mock()
+    search_response.headers = {"Date": "Sun, 06 Dec 2026 14:00:00 GMT"}
     search_response.json.return_value = {
-        "itemSummaries": [{"price": {"value": "125.50"}}, {"price": {"value": "200"}}]
+        "itemSummaries": [
+            {
+                "itemId": "v1|123|0",
+                "title": "Dell PowerEdge R740 8SFF Server",
+                "price": {"value": "125.50", "currency": "USD"},
+                "condition": "Used",
+                "itemWebUrl": "https://www.ebay.com/itm/123",
+            },
+            {
+                "itemId": "v1|456|0",
+                "title": "Dell PowerEdge R640 Server",
+                "price": {"value": "200", "currency": "USD"},
+                "condition": "Used",
+                "itemWebUrl": "https://www.ebay.com/itm/456",
+            },
+        ]
     }
     search_response.raise_for_status.return_value = None
     with patch.object(scraper.session, "post", return_value=token_response), patch.object(
         scraper.session, "get", return_value=search_response
     ):
-        assert scraper._search_ebay("Dell PowerEdge R740") == [125.5, 200.0]
+        listings = scraper._search_ebay_listings("Dell PowerEdge R740")
+
+    assert len(listings) == 1
+    assert listings[0]["price"] == 125.5
+    assert listings[0]["listing_id"] == "v1|123|0"
+    assert listings[0]["listing_url"] == "https://www.ebay.com/itm/123"
+    assert scraper._search_ebay("Dell PowerEdge R740") == []
+
+
+def test_ebay_campaign_header_uses_returned_affiliate_url(monkeypatch) -> None:
+    monkeypatch.setenv("EBAY_CLIENT_ID", "client")
+    monkeypatch.setenv("EBAY_CLIENT_SECRET", "secret")
+    monkeypatch.setenv("EBAY_CAMPAIGN_ID", "1234567890")
+    scraper = ITADScraper(delay_range=(0, 0))
+    token_response = Mock()
+    token_response.json.return_value = {"access_token": "token"}
+    token_response.raise_for_status.return_value = None
+    search_response = Mock()
+    search_response.headers = {}
+    search_response.json.return_value = {
+        "itemSummaries": [{
+            "itemId": "v1|123|0",
+            "title": "Dell PowerEdge R740 Server",
+            "price": {"value": "125.50", "currency": "USD"},
+            "condition": "Used",
+            "itemWebUrl": "https://www.ebay.com/itm/123",
+            "itemAffiliateWebUrl": "https://www.ebay.com/itm/123?campid=1234567890",
+        }]
+    }
+    search_response.raise_for_status.return_value = None
+
+    with patch.object(scraper.session, "post", return_value=token_response), patch.object(
+        scraper.session, "get", return_value=search_response
+    ) as get_mock:
+        listings = scraper._search_ebay_listings("Dell PowerEdge R740")
+
+    request_headers = get_mock.call_args.kwargs["headers"]
+    assert request_headers["X-EBAY-C-ENDUSERCTX"].startswith("affiliateCampaignId=1234567890")
+    assert listings[0]["affiliate_tracked"] is True
+    assert listings[0]["listing_url"].endswith("campid=1234567890")
