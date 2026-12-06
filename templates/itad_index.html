@@ -73,9 +73,13 @@
           <td class="px-4 py-3 text-right data-cell text-surface-500">${{ "%.2f" | format(h.min_price) }}</td>
           <td class="px-4 py-3 text-right data-cell text-surface-500">${{ "%.2f" | format(h.max_price) }}</td>
           <td class="px-4 py-3 text-xs text-surface-600">
-            {% for group in h.condition_breakdown %}
-            <span>{{ group.condition_label }}: {{ group.listing_count }}</span>{% if not loop.last %}<span class="text-surface-400"> · </span>{% endif %}
-            {% endfor %}
+            {% if h.condition_breakdown %}
+              {% for group in h.condition_breakdown %}
+              <span>{{ group.condition_label }}: {{ group.listing_count }}</span>{% if not loop.last %}<span class="text-surface-400"> · </span>{% endif %}
+              {% endfor %}
+            {% else %}
+              <span class="text-surface-400">Not reported</span>
+            {% endif %}
           </td>
           <td class="px-4 py-3 text-right data-cell">{{ h.active_listings }}</td>
           <td class="px-4 py-3 text-right data-cell">{{ h.price_sources }}</td>
