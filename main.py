@@ -1,11 +1,13 @@
-"""SurplusIndex CLI — Automated liquidation price tracker and static site generator.
+"""SurplusIndex CLI — automated liquidation data collection and static site generation.
 
 Usage:
-    python main.py scrape       # Run scrapers (or generate demo data)
-    python main.py generate     # Generate static site from data
-    python main.py build        # Full pipeline: scrape + generate + check similarity
-    python main.py check        # Run similarity check on generated pages
-    python main.py demo         # Generate demo data and build site
+    python main.py scrape              # Collect live data
+    python main.py scrape --demo       # Write clearly labelled synthetic data
+    python main.py generate            # Generate the static site from saved data
+    python main.py build               # Live scrape + generate + similarity check
+    python main.py build --demo        # Explicitly build with synthetic data
+    python main.py check               # Run similarity check on generated pages
+    python main.py demo                # Convenience alias for an explicit demo build
 """
 
 import json
@@ -13,6 +15,7 @@ import logging
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import click
 import pandas as pd
@@ -32,75 +35,238 @@ logger = logging.getLogger("surplusindex")
 
 DATA_DIR = Path("data")
 OUTPUT_DIR = Path("output")
+DATA_STATUS_FILE = "status.json"
 
 
 def ensure_data_dir() -> None:
-    DATA_DIR.mkdir(exist_ok=True)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _read_records(name: str) -> list[dict[str, Any]]:
+    """Read a saved dataset, returning an empty list when it does not exist."""
+    path = DATA_DIR / f"{name}.json"
+    if not path.exists():
+        return []
+    try:
+        records = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise click.ClickException(f"Cannot read {path}: {exc}") from exc
+    if not isinstance(records, list):
+        raise click.ClickException(f"Expected {path} to contain a JSON list.")
+    return records
+
+
+def _write_dataset(name: str, records: list[dict[str, Any]]) -> None:
+    """Persist one dataset in the CSV and JSON formats used by the project."""
+    pd.DataFrame(records).to_csv(DATA_DIR / f"{name}.csv", index=False)
+    (DATA_DIR / f"{name}.json").write_text(
+        json.dumps(records, indent=2, default=str),
+        encoding="utf-8",
+    )
+
+
+def _read_previous_status() -> dict[str, Any]:
+    path = DATA_DIR / DATA_STATUS_FILE
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        logger.warning("Could not read previous data status; old data will not be assumed to be live.")
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def collect_data(
+    *,
+    demo: bool,
+    pallet_count: int = 200,
+    itad_count: int | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """Collect data and record provenance without substituting demo data for live results.
+
+    A failed individual feed may reuse its last successful *live* dataset. Synthetic
+    data is never silently reused by a live run. A run with no fresh live records
+    fails so CI cannot deploy a build that merely looks fresh.
+    """
+    ensure_data_dir()
+    now = datetime.now(timezone.utc).isoformat()
+    previous_status = _read_previous_status()
+    previous_datasets = previous_status.get("datasets", {})
+    if not isinstance(previous_datasets, dict):
+        previous_datasets = {}
+
+    if demo:
+        logger.warning("DEMO MODE: writing synthetic records. Do not present these as live market data.")
+        pallets = generate_demo_pallets(pallet_count)
+        itad = generate_demo_itad(itad_count)
+        _write_dataset("pallets", pallets)
+        _write_dataset("itad", itad)
+        status = {
+            "run_at": now,
+            "mode": "demo",
+            "datasets": {
+                "pallets": {
+                    "status": "demo",
+                    "source": "synthetic_demo",
+                    "record_count": len(pallets),
+                    "last_successful_fetch": None,
+                },
+                "itad": {
+                    "status": "demo",
+                    "source": "synthetic_demo",
+                    "record_count": len(itad),
+                    "last_successful_fetch": None,
+                },
+            },
+        }
+    else:
+        logger.info("Running live scrapers...")
+        pallet_scraper = PalletScraper()
+        itad_scraper = ITADScraper()
+        try:
+            fresh_pallets = pallet_scraper.scrape()
+            fresh_itad = itad_scraper.scrape()
+        finally:
+            # Scrapers also close their own browser after a normal scrape; these
+            # calls cover exceptions raised midway through collection.
+            pallet_scraper.close()
+            itad_scraper.close()
+
+        has_fresh_data = bool(fresh_pallets or fresh_itad)
+        pallets: list[dict[str, Any]] = []
+        itad: list[dict[str, Any]] = []
+        dataset_status: dict[str, dict[str, Any]] = {}
+
+        for name, fresh_records in (
+            ("pallets", fresh_pallets),
+            ("itad", fresh_itad),
+        ):
+            previous_entry = previous_datasets.get(name, {})
+            if not isinstance(previous_entry, dict):
+                previous_entry = {}
+
+            if fresh_records:
+                records = fresh_records
+                _write_dataset(name, records)
+                dataset_status[name] = {
+                    "status": "fresh",
+                    "source": "live",
+                    "record_count": len(records),
+                    "last_successful_fetch": now,
+                }
+            else:
+                # Only reuse a previous dataset when its provenance says it came
+                # from a successful live run. Never carry demo records into prod.
+                previous_records = _read_records(name)
+                previous_was_live = previous_entry.get("source") == "live"
+                if previous_records and previous_was_live:
+                    records = previous_records
+                    dataset_status[name] = {
+                        "status": "stale",
+                        "source": "live",
+                        "record_count": len(records),
+                        "last_successful_fetch": previous_entry.get("last_successful_fetch"),
+                    }
+                    logger.warning(
+                        "No new %s records; preserving %d records from the last successful live run.",
+                        name,
+                        len(records),
+                    )
+                else:
+                    records = []
+                    dataset_status[name] = {
+                        "status": "unavailable",
+                        "source": "none",
+                        "record_count": 0,
+                        "last_successful_fetch": None,
+                    }
+                    # Ensure a first-time generate command has both data files,
+                    # but do not overwrite any unverified/demo data file.
+                    if not (DATA_DIR / f"{name}.json").exists():
+                        _write_dataset(name, [])
+
+            if name == "pallets":
+                pallets = records
+            else:
+                itad = records
+
+        status = {
+            "run_at": now,
+            "mode": "live",
+            "datasets": dataset_status,
+        }
+
+    status_path = DATA_DIR / DATA_STATUS_FILE
+    status_path.write_text(json.dumps(status, indent=2), encoding="utf-8")
+
+    if not demo and not has_fresh_data:
+        raise click.ClickException(
+            "No fresh live records were collected from either feed. "
+            "Existing verified live data was preserved, but this run must not be deployed."
+        )
+
+    return pallets, itad, status
+
+
+def _copy_data_status_to_output(status: dict[str, Any] | None = None) -> None:
+    """Publish machine-readable source freshness alongside the generated site."""
+    source = DATA_DIR / DATA_STATUS_FILE
+    if status is None and source.exists():
+        try:
+            status = json.loads(source.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise click.ClickException(f"Cannot read data status file: {exc}") from exc
+    if status is None:
+        status = {"mode": "unknown", "datasets": {}}
+
+    api_dir = OUTPUT_DIR / "api"
+    api_dir.mkdir(parents=True, exist_ok=True)
+    (api_dir / "data-status.json").write_text(
+        json.dumps(status, indent=2),
+        encoding="utf-8",
+    )
 
 
 @click.group()
 @click.option("--verbose", "-v", is_flag=True, help="Enable debug logging")
 def cli(verbose: bool) -> None:
-    """SurplusIndex — Automated Liquidation Price Tracker"""
+    """SurplusIndex — automated liquidation and IT hardware market intelligence."""
     if verbose:
         logging.getLogger().setLevel(logging.DEBUG)
 
 
 @cli.command()
-@click.option("--demo", is_flag=True, help="Use demo/synthetic data instead of live scraping")
-@click.option("--pallet-count", default=200, help="Number of demo pallet listings")
+@click.option("--demo", is_flag=True, help="Use synthetic demo data instead of live scraping")
+@click.option("--pallet-count", default=200, show_default=True, help="Number of demo pallet listings")
 @click.option("--itad-count", default=None, type=int, help="Number of demo ITAD records (all if not set)")
 def scrape(demo: bool, pallet_count: int, itad_count: int | None) -> None:
-    """Run data scrapers or generate demo data."""
-    ensure_data_dir()
-
-    if demo:
-        logger.info("Generating demo data...")
-        pallets = generate_demo_pallets(pallet_count)
-        itad = generate_demo_itad(itad_count)
-    else:
-        logger.info("Running live scrapers...")
-        pallet_scraper = PalletScraper()
-        itad_scraper = ITADScraper()
-
-        pallets = pallet_scraper.scrape()
-        itad = itad_scraper.scrape()
-
-        if not pallets:
-            logger.warning("No pallet data from live scraping; falling back to demo data")
-            pallets = generate_demo_pallets(pallet_count)
-        if not itad:
-            logger.warning("No ITAD data from live scraping; falling back to demo data")
-            itad = generate_demo_itad(itad_count)
-
-    # Save to CSV
-    pallet_df = pd.DataFrame(pallets)
-    itad_df = pd.DataFrame(itad)
-
-    pallet_df.to_csv(DATA_DIR / "pallets.csv", index=False)
-    itad_df.to_csv(DATA_DIR / "itad.csv", index=False)
-
-    # Also save as JSON for the API
-    (DATA_DIR / "pallets.json").write_text(json.dumps(pallets, indent=2, default=str))
-    (DATA_DIR / "itad.json").write_text(json.dumps(itad, indent=2, default=str))
-
-    logger.info("Saved %d pallet listings and %d ITAD records", len(pallets), len(itad))
+    """Collect live data, or synthetic data when --demo is explicitly selected."""
+    pallets, itad, status = collect_data(
+        demo=demo,
+        pallet_count=pallet_count,
+        itad_count=itad_count,
+    )
+    logger.info(
+        "Saved %d pallet listings and %d ITAD records (%s mode).",
+        len(pallets),
+        len(itad),
+        status["mode"],
+    )
 
 
 @cli.command()
 @click.option("--base-url", default="", help="Base URL for the generated site")
 def generate(base_url: str) -> None:
-    """Generate static site from scraped data."""
+    """Generate the static site from saved data."""
     pallet_file = DATA_DIR / "pallets.json"
     itad_file = DATA_DIR / "itad.json"
 
     if not pallet_file.exists() or not itad_file.exists():
-        logger.error("No data files found. Run 'scrape' first.")
-        sys.exit(1)
+        raise click.ClickException("No data files found. Run 'scrape' first.")
 
-    pallets = json.loads(pallet_file.read_text())
-    itad = json.loads(itad_file.read_text())
-
+    pallets = _read_records("pallets")
+    itad = _read_records("itad")
     logger.info("Generating site from %d pallets and %d hardware records...", len(pallets), len(itad))
 
     generator = SiteGenerator(
@@ -109,6 +275,7 @@ def generate(base_url: str) -> None:
         base_url=base_url,
     )
     stats = generator.generate(pallets, itad)
+    _copy_data_status_to_output()
 
     logger.info("Generation complete!")
     logger.info("  Pages generated: %d", stats["pages_generated"])
@@ -118,12 +285,11 @@ def generate(base_url: str) -> None:
 
 
 @cli.command()
-@click.option("--sample-size", default=100, help="Number of pages to sample for comparison")
+@click.option("--sample-size", default=100, show_default=True, help="Number of pages to sample for comparison")
 def check(sample_size: int) -> None:
     """Run cosine similarity check on generated pages."""
     if not OUTPUT_DIR.exists():
-        logger.error("No output directory found. Run 'generate' first.")
-        sys.exit(1)
+        raise click.ClickException("No output directory found. Run 'generate' first.")
 
     checker = SimilarityChecker()
     result = checker.check_pages(str(OUTPUT_DIR), sample_size=sample_size)
@@ -139,58 +305,58 @@ def check(sample_size: int) -> None:
 
     if not result["passed"]:
         logger.error("FAIL: %d page pairs exceed the similarity threshold", result["total_violations"])
-        for v in result["violations"][:5]:
-            logger.error("  %s <-> %s: %.2f%%", v["page_a"], v["page_b"], v["similarity"] * 100)
+        for violation in result["violations"][:5]:
+            logger.error(
+                "  %s <-> %s: %.2f%%",
+                violation["page_a"],
+                violation["page_b"],
+                violation["similarity"] * 100,
+            )
         raise click.ClickException("similarity check failed")
 
 
 @cli.command()
 @click.option("--base-url", default="", help="Base URL for the generated site")
-@click.option("--pallet-count", default=200, help="Number of demo pallet listings")
-def build(base_url: str, pallet_count: int) -> None:
-    """Full pipeline: generate demo data + build site + run similarity check."""
-    ensure_data_dir()
+@click.option("--demo", is_flag=True, help="Use synthetic demo data (never enabled by default)")
+@click.option("--pallet-count", default=200, show_default=True, help="Number of demo pallet listings")
+@click.option("--itad-count", default=None, type=int, help="Number of demo ITAD records (all if not set)")
+def build(base_url: str, demo: bool, pallet_count: int, itad_count: int | None) -> None:
+    """Run live collection, site generation, and similarity validation."""
+    pallets, itad, status = collect_data(
+        demo=demo,
+        pallet_count=pallet_count,
+        itad_count=itad_count,
+    )
 
-    # Step 1: Generate data
-    logger.info("Step 1: Generating demo data...")
-    pallets = generate_demo_pallets(pallet_count)
-    itad = generate_demo_itad()
-
-    pallet_df = pd.DataFrame(pallets)
-    itad_df = pd.DataFrame(itad)
-    pallet_df.to_csv(DATA_DIR / "pallets.csv", index=False)
-    itad_df.to_csv(DATA_DIR / "itad.csv", index=False)
-    (DATA_DIR / "pallets.json").write_text(json.dumps(pallets, indent=2, default=str))
-    (DATA_DIR / "itad.json").write_text(json.dumps(itad, indent=2, default=str))
-    logger.info("  Generated %d pallets + %d hardware records", len(pallets), len(itad))
-
-    # Step 2: Generate site
-    logger.info("Step 2: Generating static site...")
+    logger.info("Generating static site...")
     generator = SiteGenerator(
         template_dir="templates",
         output_dir=str(OUTPUT_DIR),
         base_url=base_url,
     )
     stats = generator.generate(pallets, itad)
-    logger.info("  Generated %d pages", stats["pages_generated"])
+    _copy_data_status_to_output(status)
+    logger.info("Generated %d pages.", stats["pages_generated"])
 
-    # Step 3: Similarity check
-    logger.info("Step 3: Running similarity check...")
+    logger.info("Running similarity check...")
     checker = SimilarityChecker()
     result = checker.check_pages(str(OUTPUT_DIR), sample_size=80)
-    logger.info("  Avg similarity: %.2f%% | Max: %.2f%% | Threshold: %.0f%%",
-                result["avg_similarity"] * 100,
-                result["max_similarity"] * 100,
-                result["threshold"] * 100)
+    logger.info(
+        "Avg similarity: %.2f%% | Max: %.2f%% | Threshold: %.0f%%",
+        result["avg_similarity"] * 100,
+        result["max_similarity"] * 100,
+        result["threshold"] * 100,
+    )
 
-    # Write build report
     report = {
         "build_time": datetime.now(timezone.utc).isoformat(),
+        "data_status": status,
         "stats": stats,
         "similarity": result,
     }
     (OUTPUT_DIR / "api" / "build-report.json").write_text(
-        json.dumps(report, indent=2, default=str)
+        json.dumps(report, indent=2, default=str),
+        encoding="utf-8",
     )
 
     if not result["passed"]:
@@ -201,13 +367,20 @@ def build(base_url: str, pallet_count: int) -> None:
 
 
 @cli.command()
-def demo() -> None:
-    """Quick demo: generate data and build site with defaults."""
+@click.option("--pallet-count", default=200, show_default=True, help="Number of demo pallet listings")
+def demo(pallet_count: int) -> None:
+    """Build a local demonstration using explicitly synthetic data."""
     from click.testing import CliRunner
+
     runner = CliRunner()
-    result = runner.invoke(build, ["--pallet-count", "200"])
+    result = runner.invoke(
+        build,
+        ["--demo", "--pallet-count", str(pallet_count)],
+    )
     if result.output:
         click.echo(result.output)
+    if result.exception:
+        raise click.ClickException(f"Demo build failed: {result.exception}")
 
 
 if __name__ == "__main__":
