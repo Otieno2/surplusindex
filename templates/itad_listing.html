@@ -102,7 +102,7 @@
   </div>
 </div>
 
-<!-- LLM Summary (minimal, data-anchored) -->
+<!-- Source-backed summary -->
 <div class="bg-white rounded-xl border border-surface-200 p-5 mb-8">
   <p class="text-sm text-surface-600 leading-relaxed">{{ summary }}</p>
 </div>
@@ -121,14 +121,14 @@
 {% if related_hardware %}
 <div class="bg-white rounded-xl border border-surface-200 overflow-hidden mb-8">
   <div class="px-5 py-4 border-b border-surface-100">
-    <h2 class="font-bold text-surface-900">Related {{ record.component_type | title }}</h2>
+    <h2 class="font-bold text-surface-900">Related {{ record.component_type | title }} models</h2>
   </div>
   <div class="overflow-x-auto">
     <table class="w-full text-sm sortable">
       <thead class="bg-surface-50 text-xs uppercase text-surface-500">
         <tr>
           <th class="px-4 py-3 text-left" data-sort="text">Model</th>
-          <th class="px-4 py-3 text-right" data-sort="number">Avg Used</th>
+          <th class="px-4 py-3 text-right" data-sort="number">Median Ask</th>
           <th class="px-4 py-3 text-right" data-sort="number">Listings</th>
           <th class="px-4 py-3 text-right" data-sort="number">Sources</th>
         </tr>
@@ -179,7 +179,7 @@ new Chart(ctx, {
   data: {
     labels: history.map(h => h.date).reverse(),
     datasets: [{
-      label: 'Avg Market Price',
+      label: 'Median Asking Price',
       data: history.map(h => h.avg_price).reverse(),
       borderColor: '#3b82f6',
       backgroundColor: 'rgba(59, 130, 246, 0.1)',
