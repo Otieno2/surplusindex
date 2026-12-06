@@ -181,10 +181,10 @@ def collect_data(
                         "record_count": 0,
                         "last_successful_fetch": None,
                     }
-                    # Ensure a first-time generate command has both data files,
-                    # but do not overwrite any unverified/demo data file.
-                    if not (DATA_DIR / f"{name}.json").exists():
-                        _write_dataset(name, [])
+                    # Replace any unverified or synthetic file with an empty
+                    # dataset. Otherwise a separate "generate" process could
+                    # accidentally read demo records left by an earlier run.
+                    _write_dataset(name, [])
 
             if name == "pallets":
                 pallets = records
@@ -274,8 +274,9 @@ def generate(base_url: str) -> None:
         output_dir=str(OUTPUT_DIR),
         base_url=base_url,
     )
-    stats = generator.generate(pallets, itad)
-    _copy_data_status_to_output()
+    status = _read_previous_status()
+    stats = generator.generate(pallets, itad, data_status=status)
+    _copy_data_status_to_output(status)
 
     logger.info("Generation complete!")
     logger.info("  Pages generated: %d", stats["pages_generated"])
@@ -334,7 +335,7 @@ def build(base_url: str, demo: bool, pallet_count: int, itad_count: int | None) 
         output_dir=str(OUTPUT_DIR),
         base_url=base_url,
     )
-    stats = generator.generate(pallets, itad)
+    stats = generator.generate(pallets, itad, data_status=status)
     _copy_data_status_to_output(status)
     logger.info("Generated %d pages.", stats["pages_generated"])
 
