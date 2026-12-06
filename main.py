@@ -66,6 +66,116 @@ def _write_dataset(name: str, records: list[dict[str, Any]]) -> None:
     )
 
 
+def _read_itad_price_history_archive() -> list[dict[str, Any]]:
+    """Read the independent archive of historical records from live collections.
+
+    The archive is deliberately separate from the current-listings dataset:
+    a model can disappear from today's scrape without deleting its history.
+    Only archives explicitly marked as live are eligible for reuse.
+    """
+    path = DATA_DIR / "itad_price_history.json"
+    if not path.exists():
+        return []
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("Could not read ITAD price-history archive: %s", exc)
+        return []
+
+    if not isinstance(payload, dict) or payload.get("source") != "live":
+        logger.warning("Ignoring an ITAD price-history archive without live provenance.")
+        return []
+
+    models = payload.get("models")
+    if not isinstance(models, list):
+        logger.warning("Ignoring malformed ITAD price-history archive: models must be a list.")
+        return []
+
+    return [
+        item for item in models
+        if isinstance(item, dict)
+        and str(item.get("model") or "").strip()
+        and isinstance(item.get("price_history"), list)
+    ]
+
+
+def _write_itad_price_history_archive(
+    records: list[dict[str, Any]],
+    *,
+    generated_at: str,
+    max_points: int = 365,
+) -> None:
+    """Persist daily histories for all models, including models absent today."""
+    by_model: dict[tuple[str, str], dict[str, Any]] = {}
+
+    for record in records:
+        model = str(record.get("model") or "").strip()
+        component = str(record.get("component_type") or "").strip()
+        if not model:
+            continue
+        key = (component.casefold(), model.casefold())
+        entry = by_model.setdefault(
+            key,
+            {
+                "component_type": component,
+                "model": model,
+                "price_history": {},
+            },
+        )
+
+        points = record.get("price_history")
+        if not isinstance(points, list):
+            continue
+        for point in points:
+            if not isinstance(point, dict):
+                continue
+            date_value = str(point.get("date") or "")[:10]
+            try:
+                datetime.strptime(date_value, "%Y-%m-%d")
+            except ValueError:
+                continue
+            raw_price = point.get(
+                "median_asking_price",
+                point.get("avg_price"),
+            )
+            try:
+                price = float(raw_price)
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(price) or price <= 0:
+                continue
+
+            normalized = dict(point)
+            normalized["date"] = date_value
+            normalized["median_asking_price"] = round(price, 2)
+            normalized.setdefault("avg_price", round(price, 2))
+            entry["price_history"][date_value] = normalized
+
+    archived_models: list[dict[str, Any]] = []
+    for entry in by_model.values():
+        dated_points = entry.pop("price_history")
+        points = [dated_points[date] for date in sorted(dated_points)]
+        entry["price_history"] = points[-max(1, int(max_points)):]
+        archived_models.append(entry)
+
+    archived_models.sort(
+        key=lambda item: (
+            str(item["component_type"]).casefold(),
+            str(item["model"]).casefold(),
+        )
+    )
+
+    payload = {
+        "version": 1,
+        "source": "live",
+        "generated_at": generated_at,
+        "max_points_per_model": max(1, int(max_points)),
+        "models": archived_models,
+    }
+    path = DATA_DIR / "itad_price_history.json"
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
 def _read_previous_status() -> dict[str, Any]:
     path = DATA_DIR / DATA_STATUS_FILE
     if not path.exists():
@@ -102,9 +212,9 @@ def _append_itad_price_history(
             continue
         points = previous.get("price_history")
         if isinstance(points, list):
-            prior_by_model[(component, model)] = [
+            prior_by_model.setdefault((component, model), []).extend(
                 dict(point) for point in points if isinstance(point, dict)
-            ]
+            )
 
     def parse_observation_time(value: Any) -> datetime:
         try:
@@ -209,6 +319,7 @@ def collect_data(
     # Read the prior file before a fresh scrape overwrites it. Synthetic/demo
     # history is deliberately not eligible for carry-forward into live data.
     previous_live_itad = _read_records("itad") if previous_itad_was_live else []
+    archived_live_itad = _read_itad_price_history_archive()
 
     if demo:
         logger.warning("DEMO MODE: writing synthetic records. Do not present these as live market data.")
@@ -263,10 +374,15 @@ def collect_data(
             if fresh_records:
                 records = fresh_records
                 if name == "itad":
+                    history_context = archived_live_itad + previous_live_itad
                     records = _append_itad_price_history(
                         records,
-                        previous_live_itad,
+                        history_context,
                         collected_at=now,
+                    )
+                    _write_itad_price_history_archive(
+                        history_context + records,
+                        generated_at=now,
                     )
                 _write_dataset(name, records)
                 dataset_status[name] = {
