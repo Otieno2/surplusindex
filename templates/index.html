@@ -2,7 +2,7 @@
 
 {% block title %}Dashboard{% endblock %}
 {% block canonical %}index.html{% endblock %}
-{% block meta_desc %}Live liquidation pallet tracker and IT hardware pricing index. Track {{ total_pallets }} active auctions and {{ total_hardware }} hardware models with real-time pricing data.{% endblock %}
+{% block meta_desc %}Liquidation auction tracker and enterprise hardware asking-price index. Track {{ total_pallets }} auctions and {{ total_hardware }} hardware models with source-backed price observations.{% endblock %}
 
 {% block content %}
 <!-- Hero Stats -->
@@ -83,7 +83,6 @@
             <th class="px-4 py-3 text-right" data-sort="number">Median Ask</th>
             <th class="px-4 py-3 text-right" data-sort="number">Listings</th>
             <th class="px-4 py-3 text-right" data-sort="number">Sources</th>
-            <th class="px-4 py-3 text-center" data-sort="text">Demand</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-surface-100">
@@ -95,12 +94,9 @@
               </a>
               <span class="text-xs text-surface-400">{{ h.component_type }}</span>
             </td>
-            <td class="px-4 py-3 text-right data-cell font-semibold">${{ "%.0f" | format(h.avg_market_price) }}</td>
-            <td class="px-4 py-3 text-right data-cell text-surface-500">${{ "%.0f" | format(h.new_msrp) }}</td>
-            <td class="px-4 py-3 text-right data-cell spread-positive">{{ "%.0f" | format(h.depreciation_pct) }}%</td>
-            <td class="px-4 py-3 text-center">
-              <span class="text-xs text-surface-500">Not rated</span>
-            </td>
+            <td class="px-4 py-3 text-right data-cell font-semibold">${{ "%.2f" | format(h.median_asking_price) }}</td>
+            <td class="px-4 py-3 text-right data-cell text-surface-500">{{ h.active_listings }}</td>
+            <td class="px-4 py-3 text-right data-cell text-surface-500">{{ h.price_sources }}</td>
           </tr>
           {% endfor %}
         </tbody>
