@@ -162,7 +162,8 @@ class SimilarityChecker:
             r"that works out to \$[\d,]+(?:\.\d+)? per unit\."
             r")"
         )
-        return bool(re.fullmatch(opener + r"\s+" + closer, text.strip(), flags=re.IGNORECASE))
+        normalized = re.sub(r"\s+", " ", text.strip())
+        return bool(re.fullmatch(opener + r"\s+" + closer, normalized, flags=re.IGNORECASE))
 
     @staticmethod
     def _extract_text(filepath: Path) -> str | None:
