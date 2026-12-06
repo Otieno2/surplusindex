@@ -5,6 +5,7 @@ import os
 import re
 from datetime import datetime, timezone
 from statistics import median
+from urllib.parse import urljoin
 from typing import Any
 
 import requests
