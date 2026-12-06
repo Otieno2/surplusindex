@@ -172,3 +172,8 @@ Optional credentials are read from `GSA_API_KEY`, `EBAY_CLIENT_ID`, and `EBAY_CL
 Each observed listing retains the seller's original condition text and also receives a conservative comparison group: new, open box, refurbished, used, for parts, unspecified, or other. Hardware detail pages show a median and observed range for each group so unlike conditions are not silently treated as equivalent.
 
 The headline model median and historical chart still cover all matching listings to preserve continuity with earlier data. Their labels explicitly say "all-condition"; changes in the mix of used and refurbished listings can move that overall figure even when within-condition prices stay stable. Use the condition breakdown for like-for-like comparisons. Unrecognized condition labels remain "Other" rather than being guessed.
+
+
+## Generated-page similarity validation
+
+The similarity check compares listing-specific content rather than repeated interface elements. Shared metric cards, navigation, charts, financing/auction calls to action, and related-listing blocks are excluded from the comparison while remaining visible on the website. Known deterministic fallback summaries are also excluded; custom source descriptions and non-template summaries remain eligible. Exact duplicate core content continues to fail the check.
