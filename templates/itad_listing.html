@@ -211,17 +211,7 @@ new Chart(ctx, {
       legend: { display: false },
       tooltip: {
         callbacks: {
-          label: (c) => '
-    },
-    scales: {
-      y: { ticks: { callback: (v) => '$' + v.toLocaleString() } }
-    }
-  }
-});
-</script>
-{% endif %}
-{% endblock %}
- + c.raw.toLocaleString(undefined, {minimumFractionDigits: 2}),
+          label: (c) => '$' + c.raw.toLocaleString(undefined, {minimumFractionDigits: 2}),
           afterBody: (items) => {
             const point = historyPoints[items[0].dataIndex];
             return point && point.active_listings != null
