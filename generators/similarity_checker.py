@@ -1,9 +1,4 @@
-"""Cosine similarity checker to ensure generated pages stay below 40% identical.
-
-Google's March 2026 updates aggressively target templated/duplicate content.
-This module verifies that each pair of generated pages has sufficiently unique content,
-ensuring the site survives spam classifiers.
-"""
+"""Cosine-similarity checks for repeated and near-duplicate generated pages."""
 
 import logging
 import os
@@ -87,7 +82,14 @@ class SimilarityChecker:
                 "total_violations": 0,
             }
 
-        tfidf_matrix = self.vectorizer.fit_transform(page_texts)
+        try:
+            tfidf_matrix = self.vectorizer.fit_transform(page_texts)
+        except ValueError:
+            # Small samples or a set of identical pages can have every term
+            # removed by max_df. In that case, retain the full vocabulary so
+            # exact duplicates are still measured rather than treated as empty.
+            self.vectorizer.set_params(max_df=1.0)
+            tfidf_matrix = self.vectorizer.fit_transform(page_texts)
         sim_matrix = cosine_similarity(tfidf_matrix)
 
         violations: list[dict] = []
