@@ -83,8 +83,19 @@ jobs:
 
       - name: Generate static site
         id: build
+        env:
+          # Set SURPLUSINDEX_SITE_URL as a repository variable when using a
+          # custom domain. Otherwise use the standard GitHub Pages project URL.
+          SURPLUSINDEX_SITE_URL: ${{ vars.SURPLUSINDEX_SITE_URL }}
         run: |
-          python main.py generate --base-url "/${{ github.event.repository.name }}"
+          SITE_URL="${SURPLUSINDEX_SITE_URL:-}"
+          if [ -z "$SITE_URL" ]; then
+            REPO_OWNER="${GITHUB_REPOSITORY%%/*}"
+            REPO_NAME="${GITHUB_REPOSITORY#*/}"
+            SITE_URL="https://${REPO_OWNER}.github.io/${REPO_NAME}"
+          fi
+          echo "Building canonical URLs for: $SITE_URL"
+          python main.py generate --base-url "$SITE_URL"
           PAGES=$(find output -name "*.html" | wc -l)
           echo "pages_generated=$PAGES" >> $GITHUB_OUTPUT
 

@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
 from typing import Any
+from urllib.parse import quote, urlsplit
+from xml.sax.saxutils import escape
 
 from jinja2 import Environment, FileSystemLoader
 
@@ -34,7 +36,19 @@ class SiteGenerator:
     ):
         self.template_dir = Path(template_dir)
         self.output_dir = Path(output_dir)
-        self.base_url = base_url
+        # The site URL is the canonical origin plus (for project Pages sites)
+        # the repository path. Keep it normalized so templates and XML use the
+        # same value without accidental double slashes.
+        self.base_url = base_url.strip().rstrip("/")
+        if self.base_url:
+            parsed_url = urlsplit(self.base_url)
+            if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+                raise ValueError(
+                    "base_url must be an absolute HTTP(S) site URL, for example "
+                    "'https://owner.github.io/repository'."
+                )
+            if parsed_url.query or parsed_url.fragment:
+                raise ValueError("base_url must not contain a query string or fragment.")
         self.summarizer = LLMSummarizer()
 
         self.env = Environment(
@@ -300,24 +314,31 @@ class SiteGenerator:
         return count
 
     def _generate_sitemap(self) -> None:
-        """Generate sitemap.xml for search engine indexing."""
-        pages: list[str] = []
-        for html_file in self.output_dir.rglob("*.html"):
-            rel_path = html_file.relative_to(self.output_dir)
-            pages.append(str(rel_path))
+        """Generate an XML sitemap and robots.txt using absolute canonical URLs."""
+        pages = sorted(
+            str(html_file.relative_to(self.output_dir)).replace("\\", "/")
+            for html_file in self.output_dir.rglob("*.html")
+        )
 
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        sitemap_entries = []
-        for page in sorted(pages):
-            priority = "1.0" if page == "index.html" else "0.8"
-            freq = "daily" if "index" in page else "daily"
-            sitemap_entries.append(
-                f"  <url>\n"
-                f"    <loc>{self.base_url}/{page}</loc>\n"
-                f"    <lastmod>{now}</lastmod>\n"
-                f"    <changefreq>{freq}</changefreq>\n"
-                f"    <priority>{priority}</priority>\n"
-                f"  </url>"
+        sitemap_entries: list[str] = []
+
+        if self.base_url:
+            for page in pages:
+                priority = "1.0" if page == "index.html" else "0.8"
+                location = f"{self.base_url}/{quote(page, safe='/')}"
+                sitemap_entries.append(
+                    "  <url>\n"
+                    f"    <loc>{escape(location)}</loc>\n"
+                    f"    <lastmod>{now}</lastmod>\n"
+                    "    <changefreq>daily</changefreq>\n"
+                    f"    <priority>{priority}</priority>\n"
+                    "  </url>"
+                )
+        else:
+            logger.warning(
+                "No absolute base_url supplied; writing an empty sitemap. "
+                "Pass --base-url when building a deployable site."
             )
 
         sitemap = (
@@ -328,16 +349,29 @@ class SiteGenerator:
         )
         (self.output_dir / "sitemap.xml").write_text(sitemap, encoding="utf-8")
 
-        # Also generate a JSON API endpoint with summary data
+        robots_lines = ["User-agent: *", "Allow: /"]
+        if self.base_url:
+            robots_lines.append(f"Sitemap: {self.base_url}/sitemap.xml")
+        (self.output_dir / "robots.txt").write_text(
+            "\n".join(robots_lines) + "\n",
+            encoding="utf-8",
+        )
+
+        # Also generate a JSON API endpoint with summary data.
         api_data = {
             "total_pages": len(pages),
+            "sitemap_urls": len(sitemap_entries),
+            "site_url": self.base_url or None,
             "generated_at": datetime.now(timezone.utc).isoformat(),
-            "categories": list(set(
-                str(Path(p).parent) for p in pages if str(Path(p).parent) != "."
-            )),
+            "categories": sorted({
+                str(Path(page).parent)
+                for page in pages
+                if str(Path(page).parent) != "."
+            }),
         }
         (self.output_dir / "api" / "stats.json").write_text(
-            json.dumps(api_data, indent=2), encoding="utf-8"
+            json.dumps(api_data, indent=2),
+            encoding="utf-8",
         )
 
     def _copy_static_assets(self) -> None:

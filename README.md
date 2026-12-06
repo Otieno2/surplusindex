@@ -127,9 +127,12 @@ MSRP, depreciation, bulk pricing, completed-sale value, and market demand are no
 The GitHub Actions workflow runs daily at 3:00 AM UTC:
 
 1. Runs Python scrapers to fetch fresh prices
-2. Generates 200+ static HTML pages
-3. Runs cosine similarity verification
-4. Deploys to GitHub Pages
+2. Generates static HTML pages with absolute canonical URLs
+3. Creates an absolute-URL sitemap and a `robots.txt` sitemap reference
+4. Runs automated tests and the similarity check
+5. Deploys to GitHub Pages
+
+By default, the workflow derives the project URL from the GitHub repository owner and name. For a configured custom domain, add a repository variable named `SURPLUSINDEX_SITE_URL` with the full canonical URL (for example, `https://surplusindex.example`, without a trailing slash). Configure the custom domain and DNS in GitHub Pages separately.
 
 ### Manual Trigger
 
