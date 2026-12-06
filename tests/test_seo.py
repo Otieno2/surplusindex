@@ -36,7 +36,7 @@ def test_production_sitemap_and_robots_use_absolute_site_urls(tmp_path: Path) ->
 
     homepage = (tmp_path / "index.html").read_text()
     assert (
-        '<link rel="canonical" href="https://otieno2.github.io/surplusindex/index.html">'
+        '<link rel="canonical" href="https://otieno2.github.io/surplusindex/">'
         in homepage
     )
 
