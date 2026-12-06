@@ -71,36 +71,8 @@ class LLMSummarizer:
             return self._template_summarize_pallet(listing)
 
     def _api_summarize_hardware(self, record: dict[str, Any]) -> str:
-        """Use OpenAI API to generate a hardware summary."""
-        try:
-            import requests
-
-            prompt = (
-                f"Write exactly 2 sentences about this used enterprise hardware price. "
-                f"Include specific numbers. No marketing language.\n"
-                f"Model: {record['model']}\n"
-                f"Average Used Price: ${record['avg_market_price']:,.2f}\n"
-                f"New MSRP: ${record.get('new_msrp', 0):,.2f}\n"
-                f"Active Listings: {record.get('active_listings', 'N/A')}\n"
-                f"Demand: {record['market_demand_rating']}"
-            )
-
-            resp = requests.post(
-                "https://api.openai.com/v1/chat/completions",
-                headers={"Authorization": f"Bearer {self.api_key}"},
-                json={
-                    "model": "gpt-4o-mini",
-                    "messages": [{"role": "user", "content": prompt}],
-                    "max_tokens": 100,
-                    "temperature": 0.7,
-                },
-                timeout=10,
-            )
-            resp.raise_for_status()
-            return resp.json()["choices"][0]["message"]["content"].strip()
-        except Exception as e:
-            logger.warning("API call failed, falling back to template: %s", e)
-            return self._template_summarize_hardware(record)
+        """Compatibility wrapper; hardware price summaries remain deterministic."""
+        return self._template_summarize_hardware(record)
 
     def _template_summarize_pallet(self, listing: dict[str, Any]) -> str:
         """Generate a template-based pallet summary with randomized phrasing."""
