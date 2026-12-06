@@ -54,9 +54,40 @@
     <h2 class="font-bold text-surface-900">How this price is calculated</h2>
   </div>
   <div class="p-5 text-sm text-surface-600 space-y-2">
-    <p>The index uses the median of {{ record.active_listings }} model-matched active listing asking price(s), in {{ record.currency }}.</p>
+    <p>The headline price is the median of {{ record.active_listings }} model-matched active listing asking price(s), in {{ record.currency }}.</p>
     <p>Only listings whose titles match the tracked model are included. Prices in other currencies are excluded rather than mixed without an exchange-rate conversion.</p>
+    <p>Listings can have different conditions. Use the condition-specific medians below when comparing like-for-like hardware; "Other" and "Unspecified" are not assumed to be equivalent to used or refurbished.</p>
     <p class="text-amber-800 bg-amber-50 rounded-lg p-3">{{ record.data_note }}</p>
+  </div>
+</div>
+
+<!-- Condition-level Price Breakdown -->
+<div class="bg-white rounded-xl border border-surface-200 overflow-hidden mb-8">
+  <div class="px-5 py-4 border-b border-surface-100">
+    <h2 class="font-bold text-surface-900">Price by condition</h2>
+    <p class="text-xs text-surface-500 mt-1">Compare medians within the same condition group, not across unlike listings</p>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="w-full text-sm">
+      <thead class="bg-surface-50 text-xs uppercase text-surface-500">
+        <tr>
+          <th class="px-4 py-3 text-left">Condition group</th>
+          <th class="px-4 py-3 text-right">Listings</th>
+          <th class="px-4 py-3 text-right">Median ask</th>
+          <th class="px-4 py-3 text-right">Observed range</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-surface-100">
+        {% for group in record.condition_breakdown %}
+        <tr>
+          <td class="px-4 py-3 font-medium text-surface-800">{{ group.condition_label }}</td>
+          <td class="px-4 py-3 text-right data-cell">{{ group.listing_count }}</td>
+          <td class="px-4 py-3 text-right data-cell font-semibold">${{ "%.2f" | format(group.median_asking_price) }}</td>
+          <td class="px-4 py-3 text-right data-cell text-surface-600">${{ "%.2f" | format(group.min_price) }}–${{ "%.2f" | format(group.max_price) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
 </div>
 
@@ -85,7 +116,10 @@
         <tr class="hover:bg-surface-50">
           <td class="px-4 py-3 font-medium text-surface-800">{{ item.title }}</td>
           <td class="px-4 py-3 text-surface-600">{{ item.source }}</td>
-          <td class="px-4 py-3 text-surface-600">{{ item.condition }}</td>
+          <td class="px-4 py-3 text-surface-600">
+            {{ item.condition }}
+            <span class="block text-xs text-surface-400">{{ item.condition_group | replace("_", " ") | title }}</span>
+          </td>
           <td class="px-4 py-3 text-right data-cell font-semibold">${{ "%.2f" | format(item.price) }} {{ item.currency }}</td>
           <td class="px-4 py-3 text-right">
             {% if item.listing_url %}
@@ -114,7 +148,7 @@
 <div class="bg-white rounded-xl border border-surface-200 p-5 mb-8">
   <h2 class="font-bold text-surface-900 mb-1">Observed Asking-Price History</h2>
   <p class="text-xs text-surface-500 mb-4">
-    Daily median of matching active listing asking prices, in USD. These are not completed-sale prices.
+    Daily all-condition median of matching active listing asking prices, in USD. These are not completed-sale prices; shifts in listing condition mix can also affect this trend.
   </p>
   {% if record.price_history %}
   <canvas id="priceHistoryChart" height="150"></canvas>
@@ -195,7 +229,7 @@ new Chart(ctx, {
   data: {
     labels: historyPoints.map(h => h.date),
     datasets: [{
-      label: 'Median asking price (USD)',
+      label: 'All-condition median asking price (USD)',
       data: historyPoints.map(h => h.median_asking_price ?? h.avg_price),
       borderColor: '#3b82f6',
       backgroundColor: 'rgba(59, 130, 246, 0.1)',
