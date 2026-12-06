@@ -328,11 +328,11 @@ class SiteGenerator:
                 priority = "1.0" if page == "index.html" else "0.8"
                 location = f"{self.base_url}/{quote(page, safe='/')}"
                 sitemap_entries.append(
-                    "  <url>\\n"
-                    f"    <loc>{escape(location)}</loc>\\n"
-                    f"    <lastmod>{now}</lastmod>\\n"
-                    "    <changefreq>daily</changefreq>\\n"
-                    f"    <priority>{priority}</priority>\\n"
+                    "  <url>\n"
+                    f"    <loc>{escape(location)}</loc>\n"
+                    f"    <lastmod>{now}</lastmod>\n"
+                    "    <changefreq>daily</changefreq>\n"
+                    f"    <priority>{priority}</priority>\n"
                     "  </url>"
                 )
         else:
@@ -342,10 +342,10 @@ class SiteGenerator:
             )
 
         sitemap = (
-            '<?xml version="1.0" encoding="UTF-8"?>\\n'
-            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\\n'
-            + "\\n".join(sitemap_entries)
-            + "\\n</urlset>"
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            + "\n".join(sitemap_entries)
+            + "\n</urlset>"
         )
         (self.output_dir / "sitemap.xml").write_text(sitemap, encoding="utf-8")
 
@@ -353,7 +353,7 @@ class SiteGenerator:
         if self.base_url:
             robots_lines.append(f"Sitemap: {self.base_url}/sitemap.xml")
         (self.output_dir / "robots.txt").write_text(
-            "\\n".join(robots_lines) + "\\n",
+            "\n".join(robots_lines) + "\n",
             encoding="utf-8",
         )
 
