@@ -172,10 +172,3 @@ Optional credentials are read from `GSA_API_KEY`, `EBAY_CLIENT_ID`, and `EBAY_CL
 Each observed listing retains the seller's original condition text and also receives a conservative comparison group: new, open box, refurbished, used, for parts, unspecified, or other. Hardware detail pages show a median and observed range for each group so unlike conditions are not silently treated as equivalent.
 
 The headline model median and historical chart still cover all matching listings to preserve continuity with earlier data. Their labels explicitly say "all-condition"; changes in the mix of used and refurbished listings can move that overall figure even when within-condition prices stay stable. Use the condition breakdown for like-for-like comparisons. Unrecognized condition labels remain "Other" rather than being guessed.
-
-
-## ITAD source availability
-
-The PC Liquidations integration reads its public refurbished-server catalogue at `/refurbished-servers` and reuses that catalogue response across tracked server models during a run. It does not call the old model-search URL, which returned HTTP 404 in the December 6, 2026 scheduled run.
-
-The ServerMonkey search endpoint has returned HTTP 403 from the scheduled GitHub Actions runner. The scraper does not attempt to bypass that restriction; it continues to record only source observations that can be fetched and verified. eBay Browse API use is skipped when `EBAY_CLIENT_ID` or `EBAY_CLIENT_SECRET` is absent, and the scraper now emits a single warning per run so the missing configuration is visible in logs.
