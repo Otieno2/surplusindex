@@ -56,7 +56,10 @@ jobs:
       - name: Install dependencies
         run: |
           pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements.txt pytest
+
+      - name: Run automated tests
+        run: pytest -q
 
       - name: Install Playwright browsers (for live scraping)
         if: github.event.inputs.use_demo_data != 'true'

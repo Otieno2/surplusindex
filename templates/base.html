@@ -80,6 +80,34 @@
     </div>
   </nav>
 
+  <!-- Data provenance notice -->
+  {% if data_status and data_status.mode == "demo" %}
+  <div class="bg-amber-100 border-b border-amber-300 text-amber-950">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 text-sm">
+      <strong>DEMO DATA:</strong> This page contains synthetic example records, not live auction or hardware market quotes.
+    </div>
+  </div>
+  {% elif data_status and data_status.mode == "live" %}
+    {% set datasets = data_status.datasets | default({}) %}
+    {% set stale_feeds = datasets | dictsort | selectattr("1.status", "equalto", "stale") | list %}
+    {% set unavailable_feeds = datasets | dictsort | selectattr("1.status", "equalto", "unavailable") | list %}
+    {% if stale_feeds or unavailable_feeds %}
+  <div class="bg-amber-50 border-b border-amber-200 text-amber-950">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 text-sm">
+      <strong>Data freshness notice:</strong>
+      {% for feed, details in stale_feeds %}
+        {{ feed | title }} is showing its last successful live collection
+        ({{ details.last_successful_fetch or "collection date unavailable" }}){% if not loop.last or unavailable_feeds %}; {% endif %}
+      {% endfor %}
+      {% for feed, details in unavailable_feeds %}
+        {{ feed | title }} data is currently unavailable{% if not loop.last %}; {% endif %}
+      {% endfor %}.
+      Verify the source listing before making a purchase decision.
+    </div>
+  </div>
+    {% endif %}
+  {% endif %}
+
   <!-- Main Content -->
   <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
     {% block content %}{% endblock %}
