@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 
-{% block title %}{{ category | title }} Asking Price Index{% endblock %}
+{% block title %}{{ category | title }} Observed Price Index{% endblock %}
 {% block canonical %}category/hardware-{{ category | slugify }}.html{% endblock %}
-{% block meta_desc %}{{ total_items }} {{ category }} models with source-backed asking price observations. Median of model medians: ${{ "%.0f" | format(avg_price) }} USD.{% endblock %}
+{% block meta_desc %}{{ total_items }} {{ category }} models with source-backed seller price observations. Median of model medians: ${{ "%.0f" | format(avg_price) }} USD. Some values may be configuration starting prices.{% endblock %}
 
 {% block content %}
 <!-- Breadcrumb -->
@@ -14,10 +14,10 @@
 
 <div class="flex items-start justify-between flex-wrap gap-4 mb-6">
   <div>
-    <h1 class="text-2xl font-bold text-surface-900">{{ category | title }} — Asking Price Index</h1>
-    <p class="text-sm text-surface-500 mt-1">Headline medians summarize matching listings across the conditions reported by sources. Open each model to compare condition-specific prices.</p>
+    <h1 class="text-2xl font-bold text-surface-900">{{ category | title }} — Observed Price Index</h1>
+    <p class="text-sm text-surface-500 mt-1">Headline medians summarize source-reported asking and configuration starting prices across reported conditions. Open each model to compare the individual price bases and conditions.</p>
   </div>
-  <span class="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full">Asking-price data</span>
+  <span class="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full">Observed seller-price data</span>
 </div>
 
 <!-- Category Stats -->
@@ -40,7 +40,7 @@
 
 <!-- Price Comparison Chart -->
 <div class="bg-white rounded-xl border border-surface-200 p-5 mb-8">
-  <h2 class="font-bold text-surface-900 mb-1">All-condition median asking price by model</h2>
+  <h2 class="font-bold text-surface-900 mb-1">All-condition median observed price by model</h2>
   <p class="text-xs text-surface-500 mb-4">Condition mix can vary between models; use each model's detail page for like-for-like comparison.</p>
   <canvas id="priceCompChart" height="200"></canvas>
 </div>
@@ -102,7 +102,7 @@ new Chart(ctx, {
   data: {
     labels: models,
     datasets: [
-      { label: 'Median asking price (USD)', data: askingPrices, backgroundColor: '#3b82f6', borderRadius: 3 }
+      { label: 'Median observed price (USD)', data: askingPrices, backgroundColor: '#3b82f6', borderRadius: 3 }
     ]
   },
   options: {
