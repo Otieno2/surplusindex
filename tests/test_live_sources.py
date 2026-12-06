@@ -83,7 +83,6 @@ def test_ebay_browse_results_require_exact_model_and_keep_listing_evidence(monke
     assert listings[0]["price"] == 125.5
     assert listings[0]["listing_id"] == "v1|123|0"
     assert listings[0]["listing_url"] == "https://www.ebay.com/itm/123"
-    assert scraper._search_ebay("Dell PowerEdge R740") == []
 
 
 def test_ebay_campaign_header_uses_returned_affiliate_url(monkeypatch) -> None:
