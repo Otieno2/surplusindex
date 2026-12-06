@@ -145,22 +145,22 @@ class SimilarityChecker:
         """Identify the deterministic fallback summary, not source descriptions."""
         opener = (
             r"(?:"
-            r"This .+? lot contains \\d+ items with a combined retail value of \\$[\\d,]+(?:\\.\\d+)?\\."
-            r"|Currently listed on .+?, this \\d+-item lot carries a total MSRP of \\$[\\d,]+(?:\\.\\d+)?\\."
-            r"|A \\d+-unit lot on .+? with \\$[\\d,]+(?:\\.\\d+)? in combined retail value\\."
+            r"This .+? lot contains \d+ items with a combined retail value of \$[\d,]+(?:\.\d+)?\."
+            r"|Currently listed on .+?, this \d+-item lot carries a total MSRP of \$[\d,]+(?:\.\d+)?\."
+            r"|A \d+-unit lot on .+? with \$[\d,]+(?:\.\d+)? in combined retail value\."
             r")"
         )
         closer = (
             r"(?:"
-            r"At the current bid of \\$[\\d,]+(?:\\.\\d+)?[,]? the liquidation spread is \\$[\\d,]+(?:\\.\\d+)? "
-            r"\\(\\d+% below MSRP\\) at \\$[\\d,]+(?:\\.\\d+)? per unit\\."
-            r"|The active bid of \\$[\\d,]+(?:\\.\\d+)? represents a \\d+% discount from retail, "
-            r"pricing each item at approximately \\$[\\d,]+(?:\\.\\d+)? per unit\\."
-            r"|Bidding stands at \\$[\\d,]+(?:\\.\\d+)? — a \\$[\\d,]+(?:\\.\\d+)? spread "
-            r"that works out to \\$[\\d,]+(?:\\.\\d+)? per unit\\."
+            r"At the current bid of \$[\d,]+(?:\.\d+)?[,]? the liquidation spread is \$[\d,]+(?:\.\d+)? "
+            r"\(\d+% below MSRP\) at \$[\d,]+(?:\.\d+)? per unit\."
+            r"|The active bid of \$[\d,]+(?:\.\d+)? represents a \d+% discount from retail, "
+            r"pricing each item at approximately \$[\d,]+(?:\.\d+)? per unit\."
+            r"|Bidding stands at \$[\d,]+(?:\.\d+)? — a \$[\d,]+(?:\.\d+)? spread "
+            r"that works out to \$[\d,]+(?:\.\d+)? per unit\."
             r")"
         )
-        return bool(re.fullmatch(opener + r"\\s+" + closer, text.strip(), flags=re.IGNORECASE))
+        return bool(re.fullmatch(opener + r"\s+" + closer, text.strip(), flags=re.IGNORECASE))
 
     @staticmethod
     def _extract_text(filepath: Path) -> str | None:
