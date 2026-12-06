@@ -61,6 +61,7 @@
   </div>
 </div>
 
+{% if record.condition_breakdown %}
 <!-- Condition-level Price Breakdown -->
 <div class="bg-white rounded-xl border border-surface-200 overflow-hidden mb-8">
   <div class="px-5 py-4 border-b border-surface-100">
@@ -90,6 +91,7 @@
     </table>
   </div>
 </div>
+{% endif %}
 
 <!-- Source Listing Evidence -->
 <div class="bg-white rounded-xl border border-surface-200 overflow-hidden mb-8">
