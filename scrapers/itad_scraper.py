@@ -209,6 +209,25 @@ class ITADScraper(BaseScraper):
                 anchor.get("title") or anchor.get("aria-label") or ""
             )
             if not cls._matches_model(model, label):
+                # Some catalogues show the model title beside a generic
+                # "Details" link. Inspect only the nearest product-like
+                # ancestors; never search the whole page for a loose match.
+                for parent in anchor.parents:
+                    if parent.name not in {"li", "article"}:
+                        continue
+                    title_node = parent.select_one(
+                        "h1, h2, h3, h4, .product-title, "
+                        "[itemprop='name'], [class*='title']"
+                    )
+                    parent_label = (
+                        title_node.get_text(" ", strip=True)
+                        if title_node
+                        else ""
+                    )
+                    if cls._matches_model(model, parent_label):
+                        label = parent_label
+                        break
+            if not cls._matches_model(model, label):
                 continue
             href = str(anchor.get("href") or "").strip()
             if not href or href.startswith(("#", "javascript:", "mailto:")):
