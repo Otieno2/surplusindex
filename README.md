@@ -36,21 +36,40 @@ surplusindex/
 # Install dependencies
 pip install -r requirements.txt
 
-# Generate demo data and build the site
+# Build a local demonstration using synthetic data
+python main.py demo
+
+# Collect real source data and build the production site
 python main.py build
 
-# Or step by step:
-python main.py scrape --demo          # Generate demo data
-python main.py generate               # Build static HTML pages
-python main.py check                  # Verify similarity < 40%
+# Or run the production pipeline step by step:
+python main.py scrape                 # Live data only; never substitutes demo records
+python main.py generate               # Build static HTML pages from saved records
+python main.py check                  # Verify page similarity
+
+# Synthetic records are available only when explicitly requested:
+python main.py scrape --demo
+python main.py build --demo
 
 # Serve locally
 cd output && python -m http.server 8000
 ```
 
+## Data provenance and production safeguards
+
+- Live scraping never silently falls back to synthetic/demo records.
+- A failed feed may reuse its previous dataset only when the saved provenance confirms that it came from a successful live collection.
+- Reused live records are marked **stale** and the generated pages display a freshness warning.
+- Unverified or demo records are cleared from a feed that has no verified live history.
+- A live run with no fresh records from either feed fails instead of publishing a misleadingly fresh site.
+- Explicit demo builds are labelled **DEMO DATA** on every generated page.
+- The machine-readable provenance report is published at `/api/data-status.json` and included in `/api/build-report.json`.
+
+Do not present demo data as real market quotes. Verify live source listings before using prices to make purchasing decisions.
+
 ## Content Strategy: Data-to-LLM Ratio
 
-Each page is weighted to survive Google's March 2026 spam classifiers:
+Pages prioritize useful source-backed market data, clear methodology, and original analysis. Similarity checks are a quality-control signal; they do not guarantee search ranking or policy compliance:
 
 | Content Type | Target Weight | Implementation |
 |---|---|---|
