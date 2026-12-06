@@ -149,6 +149,7 @@ class ITADScraper(BaseScraper):
         "[data-sku]",
         ".product-card",
         ".product-item",
+        ".productGrid-item",
         ".product-listing",
         "li.product",
         "article.product",
