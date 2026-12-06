@@ -378,6 +378,42 @@ class ITADScraper(BaseScraper):
         if not observations:
             return None
 
+        # Retain the seller's condition wording and assign a conservative group
+        # for like-for-like price comparisons.
+        grouped_observations: dict[str, list[dict[str, Any]]] = {}
+        for item in observations:
+            group = self._condition_group(item.get("condition"))
+            item["condition_group"] = group
+            grouped_observations.setdefault(group, []).append(item)
+
+        condition_labels = {
+            "new": "New",
+            "open_box": "Open box",
+            "refurbished": "Refurbished",
+            "used": "Used",
+            "for_parts": "For parts / not working",
+            "unspecified": "Unspecified",
+            "other": "Other / unclassified",
+        }
+        condition_order = (
+            "new", "open_box", "refurbished", "used",
+            "for_parts", "unspecified", "other",
+        )
+        condition_breakdown = []
+        for group in condition_order:
+            group_items = grouped_observations.get(group, [])
+            if not group_items:
+                continue
+            group_prices = sorted(float(item["price"]) for item in group_items)
+            condition_breakdown.append({
+                "condition_group": group,
+                "condition_label": condition_labels[group],
+                "listing_count": len(group_items),
+                "median_asking_price": round(float(median(group_prices)), 2),
+                "min_price": round(group_prices[0], 2),
+                "max_price": round(group_prices[-1], 2),
+            })
+
         prices = sorted(float(item["price"]) for item in observations)
         median_price = float(median(prices))
         source_names = sorted({str(item["source"]) for item in observations})
@@ -399,16 +435,18 @@ class ITADScraper(BaseScraper):
             "price_sources": len(source_names),
             "price_source_names": source_names,
             "active_listings": len(observations),
+            "condition_breakdown": condition_breakdown,
             "price_observations": sorted(
                 observations,
                 key=lambda item: float(item["price"]),
             )[:100],
             "price_history": [],
             "market_demand_rating": "Not rated",
-            "price_method": "median asking price of matching active listings",
+            "price_method": "overall median asking price across matching active listings; condition-specific medians are shown separately",
             "data_note": (
                 "Asking prices are not completed-sale prices. "
-                "Condition, configuration, shipping, taxes, and included components may differ."
+                "The overall median may combine different conditions; use the condition breakdown for like-for-like comparisons. "
+                "Configuration, shipping, taxes, and included components may also differ."
             ),
             "last_updated": datetime.now(timezone.utc).isoformat(),
             "slug": re.sub(r"[^a-z0-9]+", "-", model.lower()).strip("-"),
