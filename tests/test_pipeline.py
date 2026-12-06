@@ -187,3 +187,19 @@ def test_similarity_checker_ignores_repeated_ui_and_fallback_summaries(tmp_path:
     result = checker.check_pages(str(tmp_path), sample_size=10)
     assert result["pairs_checked"] == 1
     assert result["passed"] is True
+
+
+
+def test_manual_build_defaults_to_dry_run_and_never_publishes_demo_data() -> None:
+    workflow = Path(".github/workflows/daily_build.yml").read_text(encoding="utf-8")
+    guard = (
+        "github.event_name != 'workflow_dispatch' || "
+        "(github.event.inputs.deploy_site == 'true' && "
+        "github.event.inputs.use_demo_data != 'true')"
+    )
+
+    assert "deploy_site:" in workflow
+    assert "default: 'false'" in workflow
+    assert "demo-data runs cannot publish" in workflow
+    assert workflow.count(guard) == 2
+    assert "Continue the build after a similarity warning; this alone does not publish the site" in workflow
