@@ -4,6 +4,7 @@ import logging
 import os
 import re
 from datetime import datetime, timezone
+from statistics import median
 from typing import Any
 
 import requests
@@ -359,7 +360,7 @@ class ITADScraper(BaseScraper):
             return None
 
         prices = sorted(float(item["price"]) for item in observations)
-        median_price = float(pd.Series(prices).median())
+        median_price = float(median(prices))
         source_names = sorted({str(item["source"]) for item in observations})
 
         return {
@@ -405,7 +406,7 @@ class ITADScraper(BaseScraper):
             for item in observations
             if item.get("currency") == "USD"
         ]
-        return round(float(pd.Series(usd_prices).median()), 2) if usd_prices else None
+        return round(float(median(usd_prices)), 2) if usd_prices else None
 
     def _search_ebay_listings(self, model: str) -> list[dict[str, Any]]:
         """Search the official eBay Browse API and retain listing-level evidence."""
