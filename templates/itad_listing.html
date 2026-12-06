@@ -65,6 +65,9 @@
   <div class="px-5 py-4 border-b border-surface-100">
     <h2 class="font-bold text-surface-900">Observed listings</h2>
     <p class="text-xs text-surface-500 mt-1">Individual source records behind the current index</p>
+    {% if record.price_observations | selectattr("affiliate_tracked") | list %}
+    <p class="text-xs text-surface-600 bg-surface-50 rounded-md p-2 mt-3">Disclosure: Some links below are affiliate links. SurplusIndex may earn a commission if you make a purchase through them. This does not change the displayed asking prices or how the median is calculated.</p>
+    {% endif %}
   </div>
   <div class="overflow-x-auto">
     <table class="w-full text-sm">
