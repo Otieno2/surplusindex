@@ -71,6 +71,9 @@ jobs:
         id: scrape
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+          EBAY_CAMPAIGN_ID: ${{ secrets.EBAY_CAMPAIGN_ID }}
         run: |
           if [ "${{ github.event.inputs.use_demo_data }}" = "true" ]; then
             python main.py scrape --demo --pallet-count ${{ github.event.inputs.pallet_count || '200' }}

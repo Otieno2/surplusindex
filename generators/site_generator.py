@@ -13,6 +13,7 @@ import logging
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader
@@ -281,7 +282,8 @@ class SiteGenerator:
 
         for cat, items in itad_cats.items():
             items_sorted = sorted(items, key=lambda x: x.get("avg_market_price", 0), reverse=True)
-            avg_price = sum(i.get("avg_market_price", 0) for i in items) / len(items) if items else 0
+            model_medians = [float(i.get("median_asking_price", i.get("avg_market_price", 0))) for i in items if i.get("median_asking_price", i.get("avg_market_price")) is not None]
+            avg_price = median(model_medians) if model_medians else 0
 
             html = itad_index_template.render(
                 category=cat,

@@ -96,17 +96,18 @@ Calculates the "Liquidation Spread" (MSRP − Current Bid) for active pallet auc
 - Time remaining
 - Condition classification
 
-### Track 2: ITAD Hardware Blue Book
+### Track 2: ITAD Hardware Asking Price Index
 
-Enterprise IT hardware pricing index — the "Kelly Blue Book" for used servers, networking gear, GPUs, memory, and more.
+A source-backed index of current asking prices for used servers, networking gear, GPUs, memory, and more. It is not a completed-sales valuation service.
 
 **Metrics per model:**
-- Average used market price
-- New MSRP comparison
-- Depreciation percentage
-- 6-month price history
-- Market demand rating
-- Price across refurbished / bulk / retail channels
+- Median asking price across matching active listings
+- Observed minimum and maximum asking prices
+- Number of matching listings and sources
+- Individual listing titles, conditions, and source links
+- Last collection timestamp
+
+MSRP, depreciation, bulk pricing, completed-sale value, and market demand are not shown unless the project adds reliable source data for those fields. Prices in non-USD currencies are excluded from the USD index rather than combined without dated exchange-rate conversion.
 
 ## Monetization Matrix
 
@@ -115,7 +116,7 @@ Enterprise IT hardware pricing index — the "Kelly Blue Book" for used servers,
 | Auction Referrals | Liquidation.com Affiliate | "Bid Now" tracking links |
 | Wholesale Sourcing | Faire Wholesale | Business signup ($250/referral) |
 | B2B Financing | National Business Capital (CJ) | Funded loan referrals |
-| Hardware Components | eBay Partner Network (EPN) | Active listing affiliate links |
+| Hardware Components | eBay Partner Network (EPN) | Active listing affiliate links, when an approved campaign ID is configured |
 | Cloud Migration | PartnerStack / CJ Affiliate | Enterprise SaaS referrals |
 | Freight Shipping | ShareASale | Heavy equipment shipping referrals |
 
@@ -138,7 +139,10 @@ You can trigger a build manually from the Actions tab with options for demo data
 
 | Variable | Required | Description |
 |---|---|---|
-| `OPENAI_API_KEY` | No | For LLM-generated summaries (falls back to templates) |
+| `OPENAI_API_KEY` | No | Optional for pallet summaries; hardware price summaries remain deterministic |
+| `EBAY_CLIENT_ID` | No | eBay Developer application client ID for Browse API listing data |
+| `EBAY_CLIENT_SECRET` | No | eBay Developer application client secret |
+| `EBAY_CAMPAIGN_ID` | No | Your 10-digit eBay Partner Network campaign ID; enables returned affiliate listing URLs |
 
 ## License
 
@@ -154,4 +158,4 @@ Install the Playwright browser before live runs:
 python -m playwright install chromium
 ```
 
-Optional credentials are read from `GSA_API_KEY`, `EBAY_CLIENT_ID`, and `EBAY_CLIENT_SECRET`. The browser fallback renders public JavaScript pages when a normal request is blocked or incomplete; it does not solve CAPTCHAs, defeat authentication, or evade access controls.
+Optional credentials are read from `GSA_API_KEY`, `EBAY_CLIENT_ID`, and `EBAY_CLIENT_SECRET`. Set `EBAY_CAMPAIGN_ID` only after joining eBay Partner Network and receiving your campaign ID; the Browse API request then asks eBay to return `itemAffiliateWebUrl` links. Those returned affiliate URLs are used as-is on the listing pages. The browser fallback renders public JavaScript pages when a normal request is blocked or incomplete; it does not solve CAPTCHAs, defeat authentication, or evade access controls.

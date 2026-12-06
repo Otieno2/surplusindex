@@ -8,16 +8,68 @@ from scrapers.itad_scraper import ITADScraper
 from scrapers.pallet_scraper import PalletScraper
 
 
-def test_live_itad_record_renders_without_demo_only_fields(tmp_path: Path) -> None:
+def test_live_itad_record_renders_without_demo_only_fields(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
+    monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
     scraper = ITADScraper(delay_range=(0, 0))
-    scraper.fetch_page = lambda url: BeautifulSoup('<div class="price">$1200</div>', "lxml")
+    scraper.fetch_page = lambda url: BeautifulSoup(
+        '<article class="product-card"><h2 class="product-title">Dell PowerEdge R740 Server</h2>'
+        '<span class="price">$1,200.00</span><a href="/r740">Details</a></article>',
+        "lxml",
+    )
 
     record = scraper._scrape_model("Dell PowerEdge R740", "servers")
     assert record is not None
-    assert {"new_msrp", "depreciation_pct", "active_listings", "price_history"} <= record.keys()
+    assert record["median_asking_price"] == 1200.0
+    assert record["new_msrp"] is None
+    assert record["refurbished_retail_price"] is None
+    assert record["bulk_lot_avg_price_per_unit"] is None
+    assert record["market_demand_rating"] == "Not rated"
+    assert record["active_listings"] == 2
+    assert len(record["price_observations"]) == 2
 
     SiteGenerator(output_dir=str(tmp_path)).generate([], [record])
     assert (tmp_path / "hardware" / "dell-poweredge-r740.html").exists()
+
+
+
+def test_itad_html_parser_ignores_pagewide_and_wrong_model_prices() -> None:
+    scraper = ITADScraper(delay_range=(0, 0))
+    soup = BeautifulSoup(
+        '<div class="price">$9,999.00</div>'
+        '<article class="product-card"><h2 class="product-title">Dell PowerEdge R740</h2>'
+        '<span class="price">$1,200.00</span><a href="/r740">View</a></article>'
+        '<article class="product-card"><h2 class="product-title">Dell PowerEdge R640</h2>'
+        '<span class="price">$800.00</span><a href="/r640">View</a></article>',
+        "lxml",
+    )
+
+    observations = scraper._extract_html_observations(
+        soup,
+        "ExampleStore",
+        "https://example.test",
+        "Dell PowerEdge R740",
+    )
+
+    assert len(observations) == 1
+    assert observations[0]["price"] == 1200.0
+    assert observations[0]["currency"] == "USD"
+    assert observations[0]["listing_url"] == "https://example.test/r740"
+
+
+def test_itad_parser_rejects_price_without_matching_product_card() -> None:
+    scraper = ITADScraper(delay_range=(0, 0))
+    soup = BeautifulSoup(
+        '<h1>Dell PowerEdge R740</h1><div class="price">$1,200.00</div>',
+        "lxml",
+    )
+
+    assert scraper._extract_best_price(soup, "ExampleStore", "Dell PowerEdge R740") is None
+
+
+def test_itad_model_match_requires_every_model_token() -> None:
+    assert ITADScraper._matches_model("Dell PowerEdge R740", "Dell PowerEdge R740 8 Bay Server")
+    assert not ITADScraper._matches_model("Dell PowerEdge R740", "Dell PowerEdge R640 Server")
 
 
 def test_pallet_source_url_uses_card_link() -> None:
