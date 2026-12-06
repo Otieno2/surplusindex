@@ -108,7 +108,7 @@ A source-backed index of current asking prices for used servers, networking gear
 - Last collection timestamp
 - Daily median asking-price history, built only from successful live collections
 
-A history point is recorded once per UTC day for each model observed in a successful live collection. Repeated collections on the same UTC day update that day's point; they do not create duplicate daily points. History is carried forward only from datasets whose provenance says they came from a successful live collection. Synthetic/demo history is never copied into live history. The project retains up to 365 daily points and displays the latest 180.
+A history point is recorded once per UTC day for each model observed in a successful live collection. Repeated collections on the same UTC day update that day's point; they do not create duplicate daily points. The independent `data/itad_price_history.json` archive preserves a model's history when it temporarily disappears from the active-listings dataset. The archive accepts only records marked with live provenance; synthetic/demo history is never copied into it. The project retains up to 365 daily points per model and displays the latest 180.
 
 MSRP, depreciation, bulk pricing, completed-sale value, and market demand are not shown unless the project adds reliable source data for those fields. Prices in non-USD currencies are excluded from the USD index rather than combined without dated exchange-rate conversion.
 
