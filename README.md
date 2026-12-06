@@ -165,3 +165,10 @@ python -m playwright install chromium
 ```
 
 Optional credentials are read from `GSA_API_KEY`, `EBAY_CLIENT_ID`, and `EBAY_CLIENT_SECRET`. Set `EBAY_CAMPAIGN_ID` only after joining eBay Partner Network and receiving your campaign ID; the Browse API request then asks eBay to return `itemAffiliateWebUrl` links. Those returned affiliate URLs are used as-is on the listing pages. The browser fallback renders public JavaScript pages when a normal request is blocked or incomplete; it does not solve CAPTCHAs, defeat authentication, or evade access controls.
+
+
+## Condition-aware hardware price comparison
+
+Each observed listing retains the seller's original condition text and also receives a conservative comparison group: new, open box, refurbished, used, for parts, unspecified, or other. Hardware detail pages show a median and observed range for each group so unlike conditions are not silently treated as equivalent.
+
+The headline model median and historical chart still cover all matching listings to preserve continuity with earlier data. Their labels explicitly say "all-condition"; changes in the mix of used and refurbished listings can move that overall figure even when within-condition prices stay stable. Use the condition breakdown for like-for-like comparisons. Unrecognized condition labels remain "Other" rather than being guessed.
