@@ -120,9 +120,10 @@ HARDWARE_CATEGORIES = {
 
 
 class ITADScraper(BaseScraper):
-    """Scrapes IT hardware pricing from public refurbishers and eBay active listings.
+    """Collect source-backed asking prices for used enterprise hardware.
 
-    Builds a 'Kelly Blue Book' style index for used enterprise hardware.
+    The index is intentionally based on observable listing asking prices, not
+    completed sales. It does not infer MSRP, bulk prices, depreciation, or demand.
     """
 
     SOURCES = {
@@ -134,128 +135,306 @@ class ITADScraper(BaseScraper):
             "base_url": "https://www.servermonkey.com",
             "search_path": "/search?type=product&q=",
         },
-        "liquidation_com": {
-            "base_url": "https://www.liquidation.com",
-            "search_path": "/wholesale-computers.html",
-        },
     }
 
+    PRODUCT_CARD_SELECTORS = (
+        "[data-product-id]",
+        "[data-sku]",
+        ".product-card",
+        ".product-item",
+        ".product-listing",
+        "li.product",
+        "article.product",
+    )
+    PRICE_SELECTORS = (
+        '[itemprop="price"]',
+        "[data-price]",
+        ".sale-price",
+        ".product-price",
+        ".price",
+        "[class*='price']",
+    )
+
     def get_source_name(self) -> str:
-        return "IT Asset Disposition Hardware Index"
+        return "IT Asset Disposition Hardware Asking Price Index"
 
     def scrape(self) -> list[dict[str, Any]]:
-        """Scrape hardware pricing across all configured sources and models."""
+        """Scrape each configured hardware model from available sources."""
         all_records: list[dict[str, Any]] = []
-
-        for category, config in HARDWARE_CATEGORIES.items():
-            logger.info("Scraping category: %s", category)
-            for model in config["models"]:
-                record = self._scrape_model(model, category)
-                if record:
-                    all_records.append(record)
-                    logger.info("Got pricing for %s", model)
-
-        self.close()
+        try:
+            for category, config in HARDWARE_CATEGORIES.items():
+                logger.info("Scraping category: %s", category)
+                for model in config["models"]:
+                    record = self._scrape_model(model, category)
+                    if record:
+                        all_records.append(record)
+                        logger.info(
+                            "Collected %d asking-price observations for %s",
+                            record["active_listings"],
+                            model,
+                        )
+        finally:
+            self.close()
         return all_records
 
-    def _scrape_model(self, model: str, category: str) -> dict[str, Any] | None:
-        """Aggregate pricing data for a specific hardware model across sources."""
-        prices: dict[str, float | None] = {}
+    @staticmethod
+    def _model_tokens(value: str) -> set[str]:
+        return set(re.findall(r"[a-z0-9]+", value.lower()))
 
-        ebay_prices = self._search_ebay(model)
-        if ebay_prices:
-            prices["ebay_browse"] = sum(ebay_prices) / len(ebay_prices)
+    @classmethod
+    def _matches_model(cls, model: str, title: str) -> bool:
+        """Require every model token in the product title to avoid loose matches."""
+        required = cls._model_tokens(model)
+        available = cls._model_tokens(title)
+        return bool(required) and required.issubset(available)
+
+    @staticmethod
+    def _parse_price_and_currency(
+        raw_value: str,
+        currency_hint: str | None = None,
+    ) -> tuple[float, str] | None:
+        """Parse a price only when its currency is known."""
+        raw = raw_value.strip()
+        currency = (currency_hint or "").upper().strip()
+
+        symbol_match = re.search(r"(US\$|CA\$|C\$|AU\$|A\$|£|€|\$)", raw, re.IGNORECASE)
+        if symbol_match:
+            symbol = symbol_match.group(1).upper()
+            symbol_currencies = {
+                "US$": "USD",
+                "CA$": "CAD",
+                "C$": "CAD",
+                "AU$": "AUD",
+                "A$": "AUD",
+                "£": "GBP",
+                "€": "EUR",
+                "$": "USD",
+            }
+            currency = symbol_currencies.get(symbol, currency)
+
+        amount_match = re.search(r"(?<![A-Za-z])([\d,]+(?:\.\d{1,2})?)(?![A-Za-z])", raw)
+        if not amount_match or currency not in {"USD", "CAD", "AUD", "GBP", "EUR"}:
+            return None
+
+        try:
+            amount = float(amount_match.group(1).replace(",", ""))
+        except ValueError:
+            return None
+
+        if not 1.0 < amount < 500000.0:
+            return None
+        return amount, currency
+
+    def _extract_card_price(self, card: Tag) -> tuple[float, str] | None:
+        """Extract one explicit price from a single product card."""
+        currency_hint = (
+            card.get("data-currency")
+            or card.get("currency")
+            or None
+        )
+        currency_node = card.select_one('[itemprop="priceCurrency"], [data-currency]')
+        if currency_node is not None:
+            currency_hint = (
+                currency_node.get("content")
+                or currency_node.get("data-currency")
+                or currency_node.get_text(" ", strip=True)
+                or currency_hint
+            )
+
+        seen: set[int] = set()
+        for selector in self.PRICE_SELECTORS:
+            for node in card.select(selector):
+                if id(node) in seen:
+                    continue
+                seen.add(id(node))
+                raw_value = (
+                    node.get("content")
+                    or node.get("data-price")
+                    or node.get_text(" ", strip=True)
+                )
+                if not raw_value:
+                    continue
+                price = self._parse_price_and_currency(str(raw_value), str(currency_hint or ""))
+                if price is not None:
+                    return price
+        return None
+
+    def _extract_html_observations(
+        self,
+        soup: BeautifulSoup,
+        source: str,
+        base_url: str,
+        model: str,
+    ) -> list[dict[str, Any]]:
+        """Extract prices only from identifiable product cards with a matching title.
+
+        Page-wide prices, shipping totals, navigation prices, and cards with no
+        identifiable matching model are deliberately ignored.
+        """
+        cards: list[Tag] = []
+        seen_cards: set[int] = set()
+        for selector in self.PRODUCT_CARD_SELECTORS:
+            for candidate in soup.select(selector):
+                if isinstance(candidate, Tag) and id(candidate) not in seen_cards:
+                    seen_cards.add(id(candidate))
+                    cards.append(candidate)
+
+        observations: list[dict[str, Any]] = []
+        observed_at = datetime.now(timezone.utc).isoformat()
+        for card in cards:
+            title_node = card.select_one(
+                "h1, h2, h3, h4, .product-title, [itemprop='name'], [class*='title']"
+            )
+            title = (
+                title_node.get_text(" ", strip=True)
+                if title_node
+                else str(card.get("data-name") or card.get("aria-label") or "")
+            )
+            if not self._matches_model(model, title):
+                continue
+
+            price = self._extract_card_price(card)
+            if price is None:
+                continue
+
+            price_value, currency = price
+            link = card.select_one("a[href]")
+            listing_url = urljoin(base_url, str(link.get("href"))) if link else ""
+            condition_node = card.select_one(
+                ".condition, [itemprop='itemCondition'], [class*='condition']"
+            )
+            condition = condition_node.get_text(" ", strip=True) if condition_node else "Unspecified"
+
+            observations.append({
+                "source": source,
+                "title": title,
+                "price": round(price_value, 2),
+                "currency": currency,
+                "condition": condition,
+                "listing_url": listing_url,
+                "listing_id": "",
+                "observed_at": observed_at,
+                "price_basis": "listing_asking_price",
+            })
+
+        return observations
+
+    def _scrape_model(self, model: str, category: str) -> dict[str, Any] | None:
+        """Build a price record from matching, currency-consistent observations."""
+        observations = self._search_ebay_listings(model)
 
         for source_name, config in self.SOURCES.items():
-            separator = "" if "?" in config["search_path"] else "?q="
-            url = config["base_url"] + config["search_path"]
-            if source_name != "liquidation_com":
-                url += f"{separator}{model.replace(' ', '+')}"
+            url = config["base_url"] + config["search_path"] + requests.utils.quote(model)
             soup = self.fetch_page(url)
             if soup is None:
                 continue
+            observations.extend(
+                self._extract_html_observations(
+                    soup,
+                    source_name,
+                    config["base_url"],
+                    model,
+                )
+            )
 
-            price = self._extract_best_price(soup, source_name, model)
-            prices[source_name] = price
+        # The current UI and index use USD. Do not combine currencies without a
+        # dated exchange-rate conversion service and an explicit conversion note.
+        usd_observations = [
+            item for item in observations
+            if item.get("currency") == "USD"
+            and isinstance(item.get("price"), (int, float))
+            and 1.0 < float(item["price"]) < 500000.0
+        ]
 
-        valid_prices = [p for p in prices.values() if p is not None and p > 0]
-        if not valid_prices:
+        # Deduplicate the same listing when a source repeats it on a page.
+        unique: dict[tuple[str, str], dict[str, Any]] = {}
+        for item in usd_observations:
+            identity = str(item.get("listing_id") or item.get("listing_url") or (
+                f"{item.get('title', '')}:{item.get('price')}"
+            ))
+            unique[(str(item.get("source", "")), identity)] = item
+        observations = list(unique.values())
+
+        if not observations:
             return None
 
-        avg_price = sum(valid_prices) / len(valid_prices)
-        min_price = min(valid_prices)
-        max_price = max(valid_prices)
-
-        demand = self._calculate_demand(len(valid_prices), avg_price, category)
+        prices = sorted(float(item["price"]) for item in observations)
+        median_price = float(pd.Series(prices).median())
+        source_names = sorted({str(item["source"]) for item in observations})
 
         return {
             "component_type": category,
             "model": model,
-            # Live sources do not reliably expose MSRP or listing history. Keep
-            # the output schema stable so the static renderer can handle it.
-            "new_msrp": 0.0,
-            "avg_market_price": round(avg_price, 2),
-            "min_price": round(min_price, 2),
-            "max_price": round(max_price, 2),
-            "refurbished_retail_price": round(max_price * 1.3, 2),
-            "bulk_lot_avg_price_per_unit": round(min_price * 0.7, 2),
-            "depreciation_pct": 0.0,
-            "price_sources": len(valid_prices),
-            "price_source_names": sorted(source for source, value in prices.items() if value and value > 0),
-            "active_listings": 0,
+            "currency": "USD",
+            # Kept for template compatibility; the value is the median of
+            # observed asking prices, not a completed-sale market valuation.
+            "avg_market_price": round(median_price, 2),
+            "median_asking_price": round(median_price, 2),
+            "min_price": round(prices[0], 2),
+            "max_price": round(prices[-1], 2),
+            "new_msrp": None,
+            "refurbished_retail_price": None,
+            "bulk_lot_avg_price_per_unit": None,
+            "depreciation_pct": None,
+            "price_sources": len(source_names),
+            "price_source_names": source_names,
+            "active_listings": len(observations),
+            "price_observations": sorted(
+                observations,
+                key=lambda item: float(item["price"]),
+            )[:100],
             "price_history": [],
-            "market_demand_rating": demand,
+            "market_demand_rating": "Not rated",
+            "price_method": "median asking price of matching active listings",
+            "data_note": (
+                "Asking prices are not completed-sale prices. "
+                "Condition, configuration, shipping, taxes, and included components may differ."
+            ),
             "last_updated": datetime.now(timezone.utc).isoformat(),
             "slug": re.sub(r"[^a-z0-9]+", "-", model.lower()).strip("-"),
         }
 
     def _extract_best_price(self, soup: BeautifulSoup, source: str, model: str = "") -> float | None:
-        """Extract the most relevant price from a search results page."""
-        price_selectors = [
-            ".price",
-            ".product-price",
-            "[class*='price']",
-            ".amount",
-            "[data-price]",
-            ".sale-price",
-            ".regular-price",
+        """Compatibility helper returning the median from strict matching product cards."""
+        if not model:
+            return None
+        base_url = self.SOURCES.get(source, {}).get("base_url", "")
+        observations = self._extract_html_observations(soup, source, base_url, model)
+        usd_prices = [
+            float(item["price"])
+            for item in observations
+            if item.get("currency") == "USD"
         ]
+        return round(float(pd.Series(usd_prices).median()), 2) if usd_prices else None
 
-        prices_found: list[float] = []
-        for selector in price_selectors:
-            elements = soup.select(selector)
-            for el in elements[:5]:
-                if not isinstance(el, Tag):
-                    continue
-                price_val = el.get("data-price")
-                if price_val:
-                    try:
-                        prices_found.append(float(str(price_val)))
-                        continue
-                    except ValueError:
-                        pass
-                text = el.get_text(strip=True)
-                match = re.search(r"[\$]?([\d,]+\.?\d*)", text)
-                if match:
-                    val = float(match.group(1).replace(",", ""))
-                    if 1.0 < val < 500000.0:
-                        prices_found.append(val)
-
-        if prices_found:
-            return sorted(prices_found)[len(prices_found) // 2]
-        return None
-
-    def _search_ebay(self, model: str) -> list[float]:
-        """Search active eBay listings through the official Browse API when configured."""
+    def _search_ebay_listings(self, model: str) -> list[dict[str, Any]]:
+        """Search the official eBay Browse API and retain listing-level evidence."""
         client_id = os.getenv("EBAY_CLIENT_ID")
         client_secret = os.getenv("EBAY_CLIENT_SECRET")
         if not client_id or not client_secret:
             return []
+
+        headers = {
+            "Content-Type": "application/x-www-form-urlencoded",
+        }
+        request_headers = {
+            "X-EBAY-C-MARKETPLACE-ID": "EBAY_US",
+        }
+        campaign_id = os.getenv("EBAY_CAMPAIGN_ID", "").strip()
+        if campaign_id:
+            if re.fullmatch(r"\d{10}", campaign_id):
+                reference_id = f"surplusindex-{re.sub(r'[^a-z0-9]+', '-', model.lower()).strip('-')[:48]}"
+                request_headers["X-EBAY-C-ENDUSERCTX"] = (
+                    f"affiliateCampaignId={campaign_id},affiliateReferenceId={reference_id}"
+                )
+            else:
+                logger.warning("EBAY_CAMPAIGN_ID must be the 10-digit campaign ID supplied by eBay Partner Network.")
+
         try:
             token_response = self.session.post(
                 "https://api.ebay.com/identity/v1/oauth2/token",
                 auth=(client_id, client_secret),
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                headers=headers,
                 data={
                     "grant_type": "client_credentials",
                     "scope": "https://api.ebay.com/oauth/api_scope",
@@ -264,10 +443,15 @@ class ITADScraper(BaseScraper):
             )
             token_response.raise_for_status()
             token = token_response.json()["access_token"]
+            request_headers["Authorization"] = f"Bearer {token}"
             response = self.session.get(
                 "https://api.ebay.com/buy/browse/v1/item_summary/search",
-                params={"q": model, "limit": 20, "filter": "conditions:{USED|REFURBISHED}"},
-                headers={"Authorization": f"Bearer {token}", "X-EBAY-C-MARKETPLACE-ID": "EBAY_US"},
+                params={
+                    "q": model,
+                    "limit": 50,
+                    "filter": "conditions:{USED|REFURBISHED}",
+                },
+                headers=request_headers,
                 timeout=30,
             )
             response.raise_for_status()
@@ -276,35 +460,45 @@ class ITADScraper(BaseScraper):
             logger.warning("eBay Browse API failed for %s: %s", model, exc)
             return []
 
-        prices: list[float] = []
+        observed_at = response.headers.get("Date") or datetime.now(timezone.utc).isoformat()
+        observations: list[dict[str, Any]] = []
         for item in items:
-            value = (item.get("price") or {}).get("value")
-            try:
-                price = float(value)
-            except (TypeError, ValueError):
+            title = str(item.get("title") or "").strip()
+            if not self._matches_model(model, title):
                 continue
-            if 1.0 < price < 500000.0:
-                prices.append(price)
-        return prices
 
-    @staticmethod
-    def _calculate_demand(num_sources: int, avg_price: float, category: str) -> str:
-        """Estimate market demand based on data availability and price levels."""
-        high_demand_categories = {"gpus", "memory", "processors", "networking"}
-        score = num_sources * 2
+            price_info = item.get("price") or {}
+            parsed_price = self._parse_price_and_currency(
+                str(price_info.get("value") or ""),
+                str(price_info.get("currency") or ""),
+            )
+            if parsed_price is None:
+                continue
 
-        if category in high_demand_categories:
-            score += 2
-        if avg_price < 500:
-            score += 1
-        elif avg_price > 5000:
-            score -= 1
+            price, currency = parsed_price
+            observations.append({
+                "source": "eBay",
+                "title": title,
+                "price": round(price, 2),
+                "currency": currency,
+                "condition": str(item.get("condition") or "Unspecified"),
+                "listing_url": str(
+                    item.get("itemAffiliateWebUrl")
+                    or item.get("itemWebUrl")
+                    or ""
+                ),
+                "listing_id": str(item.get("itemId") or ""),
+                "observed_at": observed_at,
+                "price_basis": "listing_asking_price",
+                "affiliate_tracked": bool(item.get("itemAffiliateWebUrl")),
+            })
 
-        if score >= 5:
-            return "High"
-        elif score >= 3:
-            return "Medium-High"
-        elif score >= 2:
-            return "Medium"
-        else:
-            return "Low"
+        return observations
+
+    def _search_ebay(self, model: str) -> list[float]:
+        """Backward-compatible price-only view of the eBay listing observations."""
+        return [
+            float(item["price"])
+            for item in self._search_ebay_listings(model)
+            if item.get("currency") == "USD"
+        ]
