@@ -31,9 +31,11 @@ class LLMSummarizer:
         return self._template_summarize_pallet(listing)
 
     def summarize_hardware(self, record: dict[str, Any]) -> str:
-        """Generate a brief summary for an ITAD hardware listing."""
-        if self._use_api:
-            return self._api_summarize_hardware(record)
+        """Summarize observed asking-price evidence without inventing market claims.
+
+        Hardware prices influence purchasing decisions, so this summary is
+        deterministic and data-only even when an LLM key is configured.
+        """
         return self._template_summarize_hardware(record)
 
     def _api_summarize_pallet(self, listing: dict[str, Any]) -> str:
@@ -134,41 +136,29 @@ class LLMSummarizer:
         return f"{rng.choice(openers)} {rng.choice(closers)}"
 
     def _template_summarize_hardware(self, record: dict[str, Any]) -> str:
-        """Generate a template-based hardware summary with randomized phrasing."""
-        depreciation = record.get("depreciation_pct", 0)
-        if depreciation == 0 and record.get("new_msrp"):
-            depreciation = round(
-                (1 - record["avg_market_price"] / record["new_msrp"]) * 100, 1
+        """Describe only listing observations that are present in the record."""
+        observations = record.get("price_observations") or []
+        count = len(observations)
+        median_price = record.get("median_asking_price", record.get("avg_market_price"))
+        minimum = record.get("min_price")
+        maximum = record.get("max_price")
+        sources = ", ".join(record.get("price_source_names") or [])
+        observed_at = record.get("last_updated", "an unknown time")
+
+        if not count or median_price is None:
+            return (
+                f"No verified asking-price observations are currently available for "
+                f"{record['model']}. A price will appear when a source returns a matching listing."
             )
-        listings_count = record.get("active_listings", record.get("price_sources", 0))
 
-        seed = int(hashlib.md5(record["model"].encode()).hexdigest()[:8], 16)
-        rng = random.Random(seed)
-
-        today = datetime.now(timezone.utc).strftime("%B %Y")
-
-        openers = [
-            f"The average used market price for a {record['model']} is currently "
-            f"${record['avg_market_price']:,.2f} as of {today}.",
-            f"As of {today}, the {record['model']} trades at an average of "
-            f"${record['avg_market_price']:,.2f} on the secondary market.",
-            f"Current market data shows the {record['model']} averaging "
-            f"${record['avg_market_price']:,.2f} across used and refurbished channels.",
-        ]
-
-        closers = [
-            f"With {listings_count} active listings tracked across "
-            f"{record.get('price_sources', 3)} sources, prices range from "
-            f"${record['min_price']:,.2f} to ${record['max_price']:,.2f} "
-            f"({depreciation:.0f}% depreciation from ${record.get('new_msrp', 0):,.0f} MSRP).",
-            f"Prices span ${record['min_price']:,.2f}–${record['max_price']:,.2f} "
-            f"across {record.get('price_sources', 3)} tracked sources, "
-            f"reflecting {depreciation:.0f}% depreciation from the original "
-            f"${record.get('new_msrp', 0):,.0f} list price.",
-            f"Market demand is rated {record['market_demand_rating']} with "
-            f"{listings_count} listings ranging ${record['min_price']:,.2f}–"
-            f"${record['max_price']:,.2f}, "
-            f"a {depreciation:.0f}% decline from ${record.get('new_msrp', 0):,.0f} new.",
-        ]
-
-        return f"{rng.choice(openers)} {rng.choice(closers)}"
+        source_text = f" from {sources}" if sources else ""
+        range_text = ""
+        if minimum is not None and maximum is not None:
+            range_text = f" Observed asking prices range from ${minimum:,.2f} to ${maximum:,.2f} USD."
+        return (
+            f"The median observed asking price for {record['model']} is "
+            f"${median_price:,.2f} USD, based on {count} matching listing(s){source_text} "
+            f"(last collected {observed_at})."
+            f"{range_text} These are asking prices, not confirmed completed-sale prices; "
+            f"condition, configuration, shipping, and included components may differ."
+        )
