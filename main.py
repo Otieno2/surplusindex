@@ -523,13 +523,27 @@ def generate(base_url: str) -> None:
 
 @cli.command()
 @click.option("--sample-size", default=100, show_default=True, help="Number of pages to sample for comparison")
-def check(sample_size: int) -> None:
+@click.option(
+    "--report-json",
+    type=click.Path(path_type=Path, dir_okay=False, writable=True),
+    default=None,
+    help="Optional path for a machine-readable report, including all violating page pairs",
+)
+def check(sample_size: int, report_json: Path | None) -> None:
     """Run cosine similarity check on generated pages."""
     if not OUTPUT_DIR.exists():
         raise click.ClickException("No output directory found. Run 'generate' first.")
 
     checker = SimilarityChecker()
     result = checker.check_pages(str(OUTPUT_DIR), sample_size=sample_size)
+
+    if report_json is not None:
+        report_json.parent.mkdir(parents=True, exist_ok=True)
+        report_json.write_text(
+            json.dumps(result, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        logger.info("Wrote full similarity report to %s", report_json)
 
     logger.info("Similarity Check Results:")
     logger.info("  Pages checked: %d", result["sample_size"])
