@@ -121,7 +121,7 @@ class SimilarityChecker:
             "avg_similarity": round(avg_sim, 4),
             "max_similarity": round(float(max_sim), 4),
             "threshold": self.max_similarity,
-            "violations": violations[:20],
+            "violations": violations,
             "total_violations": len(violations),
         }
 
