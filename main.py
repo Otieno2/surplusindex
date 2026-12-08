@@ -525,7 +525,7 @@ def generate(base_url: str) -> None:
 @click.option("--sample-size", default=100, show_default=True, help="Number of pages to sample for comparison")
 @click.option(
     "--report-json",
-    type=click.Path(path_type=Path, dir_okay=False, writable=True),
+    type=click.Path(path_type=Path, dir_okay=False),
     default=None,
     help="Optional path for a machine-readable report, including all violating page pairs",
 )
