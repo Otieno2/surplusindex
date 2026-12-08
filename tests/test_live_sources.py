@@ -35,6 +35,15 @@ def test_gsa_api_payload_is_normalized() -> None:
             "BiddersCount": 2,
             "LotInfo": [{"LotSequence": 1}],
             "ItemDescURL": "https://gsaauctions.gov/item/A1/7",
+            "LotDescript": "Dell enterprise equipment; see source manifest.",
+            "AgencyName": "Department of Example",
+            "BureauName": "Field Operations",
+            "PropertyCity": "Denver",
+            "PropertyState": "CO",
+            "AuctionStatus": "A",
+            "AucEndDt": "2026-12-20T17:00:00Z",
+            "Reserve": "$300.00",
+            "AucIncrement": "$25.00",
         }]
     }
     response.raise_for_status.return_value = None
@@ -43,6 +52,42 @@ def test_gsa_api_payload_is_normalized() -> None:
     assert records[0]["auction_id"] == "GSA-A1-7"
     assert records[0]["current_bid"] == 250.0
     assert records[0]["source_url"].endswith("A1/7")
+    assert records[0]["total_msrp"] is None
+    assert records[0]["spread"] is None
+    assert records[0]["spread_pct"] is None
+    assert records[0]["number_of_items"] is None
+    assert records[0]["cost_per_unit"] is None
+    assert records[0]["auction_status"] == "Active"
+    assert records[0]["lot_description"] == "Dell enterprise equipment; see source manifest."
+    assert records[0]["agency_name"] == "Department of Example"
+    assert records[0]["property_city"] == "Denver"
+    assert records[0]["reserve_amount"] == 300.0
+    assert records[0]["bid_increment"] == 25.0
+
+
+def test_gsa_listing_without_optional_quantity_keeps_unknowns_unestimated() -> None:
+    scraper = PalletScraper(delay_range=(0, 0))
+    response = Mock()
+    response.json.return_value = {
+        "Results": [{
+            "SaleNo": "B2",
+            "LotNo": "9",
+            "ItemName": "Office chairs",
+            "HighBidAmount": "$75.00",
+            "BiddersCount": 1,
+            "LotDescript": "Stackable office chairs; details in source record.",
+            "ItemDescURL": "https://gsaauctions.gov/item/B2/9",
+        }]
+    }
+    response.raise_for_status.return_value = None
+    with patch.object(scraper.session, "get", return_value=response):
+        records = scraper._fetch_gsa("/assets/gsaauctions/v2/auctions")
+
+    listing = records[0]
+    assert listing["number_of_items"] is None
+    assert listing["cost_per_unit"] is None
+    assert listing["total_msrp"] is None
+    assert listing["spread"] is None
 
 
 def test_ebay_browse_results_require_exact_model_and_keep_listing_evidence(monkeypatch) -> None:

@@ -2,7 +2,7 @@
 
 {% block title %}{{ listing.title[:60] }}{% endblock %}
 {% block canonical %}pallets/{{ listing.auction_id | slugify }}.html{% endblock %}
-{% block meta_desc %}{{ listing.title }} — MSRP ${{ "%.0f" | format(listing.total_msrp) }}, current bid ${{ "%.0f" | format(listing.current_bid) }}. {{ listing.number_of_items }} items at ${{ "%.2f" | format(listing.cost_per_unit) }}/unit. Live data from {{ listing.platform }}.{% endblock %}
+{% block meta_desc %}{{ listing.title }} — {% if listing.platform == "GSA Auctions" %}GSA auction record{% else %}current bid {% if listing.current_bid is not none %}&#36;{{ "%.2f" | format(listing.current_bid) }}{% else %}not reported{% endif %}{% if listing.total_msrp is not none and listing.total_msrp > 0 %}, observed MSRP &#36;{{ "%.2f" | format(listing.total_msrp) }}{% endif %}{% endif %}. Source: {{ listing.platform }}.{% endblock %}
 
 {% block content %}
 <!-- Breadcrumb -->
@@ -25,6 +25,9 @@
         {% if listing.condition %}
         <span class="text-xs bg-amber-50 text-amber-700 px-2 py-0.5 rounded-full">{{ listing.condition }}</span>
         {% endif %}
+        {% if listing.auction_status %}
+        <span class="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full">{{ listing.auction_status }}</span>
+        {% endif %}
         <span class="text-xs text-surface-400">ID: {{ listing.auction_id }}</span>
       </div>
     </div>
@@ -39,35 +42,82 @@
   </div>
 </div>
 
-<!-- Primary Data Cards -->
-<div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8" data-similarity-exclude="true">
+<!-- Source-backed auction metrics -->
+<div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8" data-similarity-exclude="true">
   <div class="bg-white rounded-xl border border-surface-200 p-4">
-    <p class="text-xs font-medium text-surface-500 uppercase">Total MSRP</p>
-    <p class="text-2xl font-bold text-surface-900 data-cell mt-1">${{ "%.0f" | format(listing.total_msrp) }}</p>
+    <p class="text-xs font-medium text-surface-500 uppercase">{% if listing.platform == "GSA Auctions" %}High Bid{% else %}Current Bid{% endif %}</p>
+    <p class="text-2xl font-bold text-surface-900 data-cell mt-1">
+      {% if listing.current_bid is not none %}&#36;{{ "%.2f" | format(listing.current_bid) }}{% else %}Not reported{% endif %}
+    </p>
   </div>
+  {% if listing.total_msrp is not none and listing.total_msrp > 0 %}
   <div class="bg-white rounded-xl border border-surface-200 p-4">
-    <p class="text-xs font-medium text-surface-500 uppercase">Current Bid</p>
-    <p class="text-2xl font-bold text-surface-900 data-cell mt-1">${{ "%.0f" | format(listing.current_bid) }}</p>
+    <p class="text-xs font-medium text-surface-500 uppercase">Observed MSRP</p>
+    <p class="text-2xl font-bold text-surface-900 data-cell mt-1">&#36;{{ "%.2f" | format(listing.total_msrp) }}</p>
   </div>
+  {% endif %}
+  {% if listing.spread is not none %}
   <div class="bg-white rounded-xl border border-brand-200 bg-brand-50 p-4">
     <p class="text-xs font-medium text-brand-700 uppercase">Spread</p>
-    <p class="text-2xl font-bold text-brand-700 data-cell mt-1">${{ "%.0f" | format(listing.spread) }}</p>
-    <p class="text-xs text-brand-600">{{ "%.0f" | format(listing.spread_pct) }}% below MSRP</p>
+    <p class="text-2xl font-bold text-brand-700 data-cell mt-1">&#36;{{ "%.2f" | format(listing.spread) }}</p>
+    {% if listing.spread_pct is not none %}<p class="text-xs text-brand-600">{{ "%.1f" | format(listing.spread_pct) }}% below MSRP</p>{% endif %}
   </div>
+  {% endif %}
+  {% if listing.number_of_items is not none %}
   <div class="bg-white rounded-xl border border-surface-200 p-4">
-    <p class="text-xs font-medium text-surface-500 uppercase">Items</p>
+    <p class="text-xs font-medium text-surface-500 uppercase">Items in source record</p>
     <p class="text-2xl font-bold text-surface-900 data-cell mt-1">{{ listing.number_of_items }}</p>
   </div>
+  {% endif %}
+  {% if listing.cost_per_unit is not none %}
   <div class="bg-white rounded-xl border border-surface-200 p-4">
     <p class="text-xs font-medium text-surface-500 uppercase">Cost/Unit</p>
-    <p class="text-2xl font-bold text-surface-900 data-cell mt-1">${{ "%.2f" | format(listing.cost_per_unit) }}</p>
+    <p class="text-2xl font-bold text-surface-900 data-cell mt-1">&#36;{{ "%.2f" | format(listing.cost_per_unit) }}</p>
   </div>
+  {% endif %}
+  {% if listing.num_bids is defined and listing.num_bids is not none %}
+  <div class="bg-white rounded-xl border border-surface-200 p-4">
+    <p class="text-xs font-medium text-surface-500 uppercase">Bidders</p>
+    <p class="text-2xl font-bold text-surface-900 data-cell mt-1">{{ listing.num_bids }}</p>
+  </div>
+  {% endif %}
 </div>
 
 <!-- LLM Summary (minimal, data-anchored) -->
 <div class="bg-white rounded-xl border border-surface-200 p-5 mb-8">
   <p class="text-sm text-surface-600 leading-relaxed" data-similarity-summary="true">{{ summary }}</p>
 </div>
+
+{% if listing.platform == "GSA Auctions" %}
+<section class="bg-white rounded-xl border border-surface-200 p-5 mb-8" aria-labelledby="gsa-details-heading">
+  <h2 id="gsa-details-heading" class="font-bold text-surface-900 mb-3">Published GSA auction details</h2>
+  {% if listing.lot_description %}
+  <p class="text-sm text-surface-700 leading-relaxed mb-4">{{ listing.lot_description }}</p>
+  {% endif %}
+  <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+    {% if listing.auction_id %}<div><dt class="text-xs uppercase text-surface-500">Sale / lot reference</dt><dd class="font-medium">{{ listing.auction_id }}</dd></div>{% endif %}
+    {% if listing.agency_name %}<div><dt class="text-xs uppercase text-surface-500">Agency</dt><dd class="font-medium">{{ listing.agency_name }}</dd></div>{% endif %}
+    {% if listing.bureau_name %}<div><dt class="text-xs uppercase text-surface-500">Bureau</dt><dd class="font-medium">{{ listing.bureau_name }}</dd></div>{% endif %}
+    {% if listing.property_address or listing.property_city or listing.property_state or listing.property_zip %}
+    <div><dt class="text-xs uppercase text-surface-500">Property address</dt><dd class="font-medium">{{ [listing.property_address, listing.property_city, listing.property_state, listing.property_zip] | select | join(", ") }}</dd></div>
+    {% endif %}
+    {% if listing.location_org or listing.location_street or listing.location_city or listing.location_state or listing.location_zip %}
+    <div><dt class="text-xs uppercase text-surface-500">Pickup / location record</dt><dd class="font-medium">{{ [listing.location_org, listing.location_street, listing.location_city, listing.location_state, listing.location_zip] | select | join(", ") }}</dd></div>
+    {% endif %}
+    {% if listing.start_time %}<div><dt class="text-xs uppercase text-surface-500">Auction start</dt><dd class="font-medium">{{ listing.start_time }}</dd></div>{% endif %}
+    {% if listing.end_time %}<div><dt class="text-xs uppercase text-surface-500">Auction end</dt><dd class="font-medium">{{ listing.end_time }}</dd></div>{% endif %}
+    {% if listing.reserve_amount is not none %}<div><dt class="text-xs uppercase text-surface-500">Published reserve</dt><dd class="font-medium">&#36;{{ "%.2f" | format(listing.reserve_amount) }}</dd></div>{% endif %}
+    {% if listing.bid_increment is not none %}<div><dt class="text-xs uppercase text-surface-500">Bid increment</dt><dd class="font-medium">&#36;{{ "%.2f" | format(listing.bid_increment) }}</dd></div>{% endif %}
+  </dl>
+  {% if listing.instructions %}
+  <div class="mt-4"><h3 class="text-xs uppercase text-surface-500 mb-2">Auction instructions</h3><ul class="list-disc pl-5 space-y-1 text-sm text-surface-700">{% for instruction in listing.instructions %}<li>{{ instruction }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  {% if listing.image_url %}
+  <img src="{{ listing.image_url }}" alt="Source image for {{ listing.title }}" loading="lazy" class="mt-4 max-h-72 rounded-lg object-contain">
+  {% endif %}
+  <p class="text-xs text-surface-500 mt-4">The public GSA feed does not publish retail MSRP. No retail valuation, savings estimate, or per-item price is inferred on this page.</p>
+</section>
+{% endif %}
 
 <!-- Category analytics remains visible to visitors but is excluded from text similarity -->
 {% if analytics %}
@@ -115,11 +165,14 @@
 </div>
 {% endif %}
 
+{% if listing.total_msrp is not none and listing.total_msrp > 0 and listing.spread is not none %}
 <!-- Spread Analysis Chart -->
 <div class="bg-white rounded-xl border border-surface-200 p-5 mb-8" data-similarity-exclude="true">
   <h2 class="font-bold text-surface-900 mb-4">Value Breakdown</h2>
   <canvas id="valueChart" height="120"></canvas>
 </div>
+
+{% endif %}
 
 <!-- Affiliate CTA -->
 <div class="bg-gradient-to-r from-brand-600 to-brand-700 rounded-xl p-6 mb-8 text-white" data-similarity-exclude="true">
@@ -131,20 +184,6 @@
     <a href="{{ listing.source_url }}" target="_blank" rel="nofollow noopener" class="bg-white text-brand-700 font-bold px-6 py-3 rounded-lg hover:bg-brand-50 transition text-sm inline-block">
       View Auction &rarr;
     </a>
-  </div>
-</div>
-
-<!-- Need Financing Banner -->
-<div class="bg-white rounded-xl border border-amber-200 p-5 mb-8" data-similarity-exclude="true">
-  <div class="flex items-start gap-4">
-    <div class="w-10 h-10 bg-amber-100 rounded-lg flex items-center justify-center flex-shrink-0">
-      <svg class="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-    </div>
-    <div>
-      <h4 class="font-semibold text-surface-900">Need financing for bulk purchases?</h4>
-      <p class="text-sm text-surface-600 mt-1">Business financing available for lots over $5,000. Quick approval for established resellers.</p>
-      <a href="#" rel="nofollow" class="text-sm text-amber-600 font-medium hover:underline mt-2 inline-block">Explore Business Financing &rarr;</a>
-    </div>
   </div>
 </div>
 
@@ -187,49 +226,50 @@
 </div>
 {% endif %}
 
-<!-- Structured Data (JSON-LD) -->
+<!-- Structured Data: source identity only; auction bids are not completed-sale prices -->
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
-  "@type": "Product",
+  "@type": "Thing",
   "name": "{{ listing.title | e }}",
   "description": "{{ summary | e }}",
-  "offers": {
-    "@type": "AggregateOffer",
-    "lowPrice": "{{ listing.current_bid }}",
-    "highPrice": "{{ listing.total_msrp }}",
-    "priceCurrency": "USD",
-    "offerCount": "{{ listing.number_of_items }}"
-  }
+  "url": "{{ listing.source_url | e }}"
 }
 </script>
 {% endblock %}
 
 {% block scripts %}
+{% if listing.total_msrp is not none and listing.total_msrp > 0 and listing.spread is not none %}
 <script>
-const ctx = document.getElementById('valueChart').getContext('2d');
-new Chart(ctx, {
-  type: 'bar',
-  data: {
-    labels: ['MSRP', 'Current Bid', 'Spread'],
-    datasets: [{
-      data: [{{ listing.total_msrp }}, {{ listing.current_bid }}, {{ listing.spread }}],
-      backgroundColor: ['#94a3b8', '#3b82f6', '#22c55e'],
-      borderRadius: 6,
-      barPercentage: 0.5
-    }]
-  },
-  options: {
-    indexAxis: 'y',
-    responsive: true,
-    plugins: {
-      legend: { display: false },
-      tooltip: { callbacks: { label: (c) => '$' + c.raw.toLocaleString() } }
+const chartCanvas = document.getElementById('valueChart');
+if (chartCanvas) {
+  const ctx = chartCanvas.getContext('2d');
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: ['Observed MSRP', 'Current Bid', 'Spread'],
+      datasets: [{
+        data: [{{ listing.total_msrp }}, {{ listing.current_bid or 0 }}, {{ listing.spread }}],
+        backgroundColor: ['#94a3b8', '#3b82f6', '#22c55e'],
+        borderRadius: 6,
+        barPercentage: 0.5
+      }]
     },
-    scales: {
-      x: { ticks: { callback: (v) => '$' + (v/1000).toFixed(0) + 'k' } }
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: (c) => '
+ + c.raw.toLocaleString() } }
+      },
+      scales: {
+        x: { ticks: { callback: (v) => '
+ + (v/1000).toFixed(0) + 'k' } }
+      }
     }
-  }
-});
+  });
+}
 </script>
+{% endif %}
 {% endblock %}

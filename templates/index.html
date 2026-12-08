@@ -13,14 +13,14 @@
     <p class="text-xs text-brand-600 mt-1">Tracked daily</p>
   </div>
   <div class="bg-white rounded-xl border border-surface-200 p-5">
-    <p class="text-xs font-medium text-surface-500 uppercase tracking-wide">Total MSRP Value</p>
-    <p class="text-3xl font-bold text-surface-900 mt-1 data-cell">{{ total_msrp | currency }}</p>
-    <p class="text-xs text-surface-500 mt-1">Combined retail</p>
+    <p class="text-xs font-medium text-surface-500 uppercase tracking-wide">{% if price_metrics_available %}Total Observed MSRP{% else %}Retail MSRP Data{% endif %}</p>
+    <p class="text-3xl font-bold text-surface-900 mt-1 data-cell">{% if price_metrics_available %}{{ total_msrp | currency }}{% else %}Unavailable{% endif %}</p>
+    <p class="text-xs text-surface-500 mt-1">{% if price_metrics_available %}Listings with retail evidence{% else %}Not published by the auction feed{% endif %}</p>
   </div>
   <div class="bg-white rounded-xl border border-surface-200 p-5">
-    <p class="text-xs font-medium text-surface-500 uppercase tracking-wide">Avg Spread</p>
-    <p class="text-3xl font-bold spread-positive mt-1 data-cell">{{ avg_spread_pct | pct }}</p>
-    <p class="text-xs text-surface-500 mt-1">Below MSRP</p>
+    <p class="text-xs font-medium text-surface-500 uppercase tracking-wide">Average Spread</p>
+    <p class="text-3xl font-bold spread-positive mt-1 data-cell">{% if price_metrics_available %}{{ avg_spread_pct | pct }}{% else %}Not available{% endif %}</p>
+    <p class="text-xs text-surface-500 mt-1">{% if price_metrics_available %}Compared with observed MSRP{% else %}No unsupported estimates shown{% endif %}</p>
   </div>
   <div class="bg-white rounded-xl border border-surface-200 p-5">
     <p class="text-xs font-medium text-surface-500 uppercase tracking-wide">Hardware Models</p>
@@ -35,7 +35,7 @@
   <!-- Top Pallet Spreads -->
   <div class="bg-white rounded-xl border border-surface-200 overflow-hidden">
     <div class="px-5 py-4 border-b border-surface-100 flex justify-between items-center">
-      <h2 class="font-bold text-surface-900">Highest Spread Pallets</h2>
+      <h2 class="font-bold text-surface-900">Pallet Auction Listings</h2>
       <span class="text-xs bg-brand-50 text-brand-700 px-2 py-0.5 rounded-full">Top 10</span>
     </div>
     <div class="overflow-x-auto">
@@ -43,10 +43,9 @@
         <thead class="bg-surface-50 text-xs uppercase text-surface-500">
           <tr>
             <th class="px-4 py-3 text-left" data-sort="text">Title</th>
-            <th class="px-4 py-3 text-right" data-sort="number">MSRP</th>
-            <th class="px-4 py-3 text-right" data-sort="number">Bid</th>
-            <th class="px-4 py-3 text-right" data-sort="number">Spread</th>
-            <th class="px-4 py-3 text-right" data-sort="number">$/Unit</th>
+            {% if price_metrics_available %}<th class="px-4 py-3 text-right" data-sort="number">Observed MSRP</th>{% endif %}
+            <th class="px-4 py-3 text-right" data-sort="number">Current Bid</th>
+            {% if price_metrics_available %}<th class="px-4 py-3 text-right" data-sort="number">Spread</th>{% endif %}
           </tr>
         </thead>
         <tbody class="divide-y divide-surface-100">
@@ -58,10 +57,9 @@
               </a>
               <span class="text-xs text-surface-400">{{ p.platform }}</span>
             </td>
-            <td class="px-4 py-3 text-right data-cell">${{ "%.0f" | format(p.total_msrp) }}</td>
-            <td class="px-4 py-3 text-right data-cell">${{ "%.0f" | format(p.current_bid) }}</td>
-            <td class="px-4 py-3 text-right data-cell spread-positive font-semibold">${{ "%.0f" | format(p.spread) }}</td>
-            <td class="px-4 py-3 text-right data-cell">${{ "%.2f" | format(p.cost_per_unit) }}</td>
+            {% if price_metrics_available %}<td class="px-4 py-3 text-right data-cell">{% if p.total_msrp is not none and p.total_msrp > 0 %}&#36;{{ "%.2f" | format(p.total_msrp) }}{% else %}—{% endif %}</td>{% endif %}
+            <td class="px-4 py-3 text-right data-cell">{% if p.current_bid is not none %}&#36;{{ "%.2f" | format(p.current_bid) }}{% else %}—{% endif %}</td>
+            {% if price_metrics_available %}<td class="px-4 py-3 text-right data-cell">{% if p.spread is not none %}&#36;{{ "%.2f" | format(p.spread) }}{% else %}—{% endif %}</td>{% endif %}
           </tr>
           {% endfor %}
         </tbody>

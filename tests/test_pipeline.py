@@ -113,6 +113,48 @@ def test_template_slug_matches_generated_filename(tmp_path: Path) -> None:
     assert "/category/pallets-general-merchandise.html" in detail
 
 
+def test_gsa_listing_page_uses_source_details_and_omits_unpublished_pricing(tmp_path: Path) -> None:
+    listing = {
+        "auction_id": "GSA-A1-7",
+        "title": "Dell enterprise equipment",
+        "platform": "GSA Auctions",
+        "category": "government-surplus",
+        "total_msrp": None,
+        "current_bid": 250.0,
+        "spread": None,
+        "spread_pct": None,
+        "number_of_items": None,
+        "cost_per_unit": None,
+        "condition": None,
+        "hours_remaining": 0,
+        "num_bids": 2,
+        "auction_status": "Active",
+        "lot_description": "Dell enterprise equipment; see source manifest.",
+        "agency_name": "Department of Example",
+        "bureau_name": "Field Operations",
+        "property_city": "Denver",
+        "property_state": "CO",
+        "reserve_amount": 300.0,
+        "bid_increment": 25.0,
+        "instructions": ["Inspection by appointment."],
+        "source_url": "https://gsaauctions.gov/item/A1/7",
+    }
+    SiteGenerator(output_dir=str(tmp_path)).generate([listing], [])
+
+    detail = (tmp_path / "pallets" / "gsa-a1-7.html").read_text(encoding="utf-8")
+    page_text = BeautifulSoup(detail, "lxml").get_text(" ", strip=True)
+    assert "Dell enterprise equipment; see source manifest." in page_text
+    assert "Department of Example" in page_text
+    assert "Denver" in page_text
+    assert "Inspection by appointment." in page_text
+    assert "250.00" in page_text
+    assert "Total MSRP" not in page_text
+    assert "Spread Rank" not in page_text
+    assert "$0.00" not in page_text
+    assert "Business financing available" not in page_text
+    assert "No retail valuation" in page_text
+
+
 def test_similarity_sampling_is_deterministic(tmp_path: Path) -> None:
     for i in range(5):
         (tmp_path / f"{i}.html").write_text(f"<main>Unique page content {i} with enough words to inspect.</main>")
