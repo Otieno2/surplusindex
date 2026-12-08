@@ -112,15 +112,29 @@ jobs:
         run: |
           if [ "${{ github.event.inputs.allow_similarity_warnings }}" = "true" ]; then
             set +e
-            python main.py check --sample-size 80
-            status=$?
+            set -o pipefail
+            python main.py check --sample-size 80 --report-json similarity_report.json 2>&1 | tee similarity_check.log
+            status=${PIPESTATUS[0]}
             set -e
             echo "similarity_passed=$([ "$status" -eq 0 ] && echo true || echo warning)" >> $GITHUB_OUTPUT
             echo "Preview mode enabled; similarity exit code: $status"
           else
-            python main.py check --sample-size 80
+            set -o pipefail
+            python main.py check --sample-size 80 --report-json similarity_report.json 2>&1 | tee similarity_check.log
             echo "similarity_passed=true" >> $GITHUB_OUTPUT
           fi
+
+      - name: Upload build inspection artifact
+        if: always() && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: surplusindex-build-inspection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            output/
+            similarity_check.log
+            similarity_report.json
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Upload build artifact
         uses: actions/upload-pages-artifact@v3
