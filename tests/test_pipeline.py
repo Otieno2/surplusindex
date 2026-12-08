@@ -118,6 +118,7 @@ def test_gsa_listing_page_uses_source_details_and_omits_unpublished_pricing(tmp_
         "auction_id": "GSA-A1-7",
         "title": "Dell enterprise equipment",
         "platform": "GSA Auctions",
+        "category": "government-surplus",
         "total_msrp": None,
         "current_bid": 250.0,
         "spread": None,
