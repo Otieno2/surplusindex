@@ -2,7 +2,7 @@
 
 {% block title %}{{ listing.title[:60] }}{% endblock %}
 {% block canonical %}pallets/{{ listing.auction_id | slugify }}.html{% endblock %}
-{% block meta_desc %}{{ listing.title }} — MSRP ${{ "%.0f" | format(listing.total_msrp) }}, current bid ${{ "%.0f" | format(listing.current_bid) }}. {{ listing.number_of_items }} items at ${{ "%.2f" | format(listing.cost_per_unit) }}/unit. Live data from {{ listing.platform }}.{% endblock %}
+{% block meta_desc %}{{ listing.title }} — {% if listing.platform == "GSA Auctions" %}GSA auction record{% else %}current bid {% if listing.current_bid is not none %}&#36;{{ "%.2f" | format(listing.current_bid) }}{% else %}not reported{% endif %}{% if listing.total_msrp is not none and listing.total_msrp > 0 %}, observed MSRP &#36;{{ "%.2f" | format(listing.total_msrp) }}{% endif %}{% endif %}. Source: {{ listing.platform }}.{% endblock %}
 
 {% block content %}
 <!-- Breadcrumb -->
