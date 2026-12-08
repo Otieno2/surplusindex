@@ -130,24 +130,39 @@ class SiteGenerator:
     ) -> None:
         template = self.env.get_template("index.html")
 
-        top_pallets = sorted(pallet_data, key=lambda x: x.get("spread", 0), reverse=True)[:10]
-        top_hardware = sorted(itad_data, key=lambda x: x.get("avg_market_price", 0), reverse=True)[:10]
+        priced_pallets = [
+            p for p in pallet_data
+            if p.get("total_msrp") is not None
+            and float(p.get("total_msrp") or 0) > 0
+            and p.get("spread_pct") is not None
+        ]
+        price_metrics_available = bool(priced_pallets)
+        top_pallets = sorted(
+            pallet_data,
+            key=lambda x: (x.get("spread") or 0) if price_metrics_available else (x.get("current_bid") or 0),
+            reverse=True,
+        )[:10]
+        top_hardware = sorted(
+            itad_data,
+            key=lambda x: x.get("median_asking_price", x.get("avg_market_price")) or 0,
+            reverse=True,
+        )[:10]
 
-        pallet_categories = {}
+        pallet_categories: dict[str, int] = {}
         for item in pallet_data:
             cat = item.get("category", "general")
             pallet_categories[cat] = pallet_categories.get(cat, 0) + 1
 
-        hardware_categories = {}
+        hardware_categories: dict[str, int] = {}
         for item in itad_data:
             cat = item.get("component_type", "other")
             hardware_categories[cat] = hardware_categories.get(cat, 0) + 1
 
-        total_msrp = sum(p.get("total_msrp", 0) for p in pallet_data)
-        total_bid_value = sum(p.get("current_bid", 0) for p in pallet_data)
+        total_msrp = sum(float(p.get("total_msrp") or 0) for p in priced_pallets)
+        total_bid_value = sum(float(p.get("current_bid") or 0) for p in pallet_data)
         avg_spread_pct = (
-            sum(p.get("spread_pct", 0) for p in pallet_data) / len(pallet_data)
-            if pallet_data else 0
+            sum(float(p.get("spread_pct") or 0) for p in priced_pallets) / len(priced_pallets)
+            if priced_pallets else None
         )
 
         html = template.render(
@@ -160,6 +175,7 @@ class SiteGenerator:
             total_msrp=total_msrp,
             total_bid_value=total_bid_value,
             avg_spread_pct=avg_spread_pct,
+            price_metrics_available=price_metrics_available,
             generated_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
             base_url=self.base_url,
         )
@@ -169,47 +185,70 @@ class SiteGenerator:
         template = self.env.get_template("pallet_listing.html")
         count = 0
 
-        # Pre-compute category stats for unique per-page analytics
-        cat_stats: dict[str, dict[str, Any]] = {}
-        for p in pallet_data:
-            cat = p.get("category", "general")
-            cat_stats.setdefault(cat, {"spreads": [], "msrps": [], "bids": [], "cpus": []})
-            cat_stats[cat]["spreads"].append(p.get("spread", 0))
-            cat_stats[cat]["msrps"].append(p.get("total_msrp", 0))
-            cat_stats[cat]["bids"].append(p.get("current_bid", 0))
-            cat_stats[cat]["cpus"].append(p.get("cost_per_unit", 0))
+        # Category comparisons must only use listings with observed retail values.
+        cat_stats: dict[str, dict[str, list[float]]] = {}
+        for item in pallet_data:
+            msrp = item.get("total_msrp")
+            spread = item.get("spread")
+            if msrp is None or float(msrp or 0) <= 0 or spread is None:
+                continue
+            cat = item.get("category", "general")
+            stats = cat_stats.setdefault(cat, {"spreads": [], "msrps": [], "cpus": []})
+            stats["spreads"].append(float(spread))
+            stats["msrps"].append(float(msrp))
+            if item.get("cost_per_unit") is not None:
+                stats["cpus"].append(float(item["cost_per_unit"]))
 
         for listing in pallet_data:
             summary = self.summarizer.summarize_pallet(listing)
             slug = self._slugify(listing.get("auction_id", f"pallet-{count}"))
             cat = listing.get("category", "general")
+            has_price_metrics = (
+                listing.get("total_msrp") is not None
+                and float(listing.get("total_msrp") or 0) > 0
+                and listing.get("spread") is not None
+            )
 
-            # Unique per-page category analytics
-            cs = cat_stats.get(cat, {"spreads": [0], "msrps": [0], "bids": [0], "cpus": [0]})
-            spread_rank = sorted(cs["spreads"], reverse=True).index(listing.get("spread", 0)) + 1
-            avg_cat_spread = sum(cs["spreads"]) / len(cs["spreads"]) if cs["spreads"] else 0
-            median_cpu = sorted(cs["cpus"])[len(cs["cpus"]) // 2] if cs["cpus"] else 0
-            total_cat_value = sum(cs["msrps"])
+            page_analytics = None
+            if has_price_metrics and cat in cat_stats and cat_stats[cat]["spreads"]:
+                cs = cat_stats[cat]
+                spread_values = cs["spreads"]
+                listing_spread = float(listing["spread"])
+                spread_rank = sum(value > listing_spread for value in spread_values) + 1
+                avg_cat_spread = sum(spread_values) / len(spread_values)
+                median_cpu = median(cs["cpus"]) if cs["cpus"] else None
+                cpu = listing.get("cost_per_unit")
+                page_analytics = {
+                    "spread_rank": spread_rank,
+                    "total_in_category": len(spread_values),
+                    "spread_percentile": round(
+                        (1 - spread_rank / max(len(spread_values), 1)) * 100, 1
+                    ),
+                    "avg_category_spread": round(avg_cat_spread, 2),
+                    "median_category_cpu": round(median_cpu, 2) if median_cpu is not None else None,
+                    "total_category_msrp": round(sum(cs["msrps"]), 2),
+                    "spread_vs_avg": round(listing_spread - avg_cat_spread, 2),
+                    "cpu_vs_median": (
+                        round(float(cpu) - median_cpu, 2)
+                        if cpu is not None and median_cpu is not None else None
+                    ),
+                }
 
-            page_analytics = {
-                "spread_rank": spread_rank,
-                "total_in_category": len(cs["spreads"]),
-                "spread_percentile": round((1 - spread_rank / max(len(cs["spreads"]), 1)) * 100, 1),
-                "avg_category_spread": round(avg_cat_spread, 2),
-                "median_category_cpu": round(median_cpu, 2),
-                "total_category_msrp": round(total_cat_value, 2),
-                "spread_vs_avg": round(listing.get("spread", 0) - avg_cat_spread, 2),
-                "cpu_vs_median": round(listing.get("cost_per_unit", 0) - median_cpu, 2),
-            }
-
-            # Different similar listings per page using spread-proximity sorting
-            same_cat = [
-                p for p in pallet_data
-                if p.get("category") == cat
-                and p.get("auction_id") != listing.get("auction_id")
-            ]
-            same_cat.sort(key=lambda p: abs(p.get("spread", 0) - listing.get("spread", 0)))
-            similar = same_cat[:5]
+            # Similar auctions are price-comparable only when both have observed MSRP.
+            similar: list[dict[str, Any]] = []
+            if has_price_metrics:
+                same_cat = [
+                    item for item in pallet_data
+                    if item.get("category") == cat
+                    and item.get("auction_id") != listing.get("auction_id")
+                    and item.get("total_msrp") is not None
+                    and float(item.get("total_msrp") or 0) > 0
+                    and item.get("spread") is not None
+                ]
+                same_cat.sort(
+                    key=lambda item: abs(float(item["spread"]) - float(listing["spread"]))
+                )
+                similar = same_cat[:5]
 
             html = template.render(
                 listing=listing,
@@ -271,9 +310,31 @@ class SiteGenerator:
             pallet_cats.setdefault(cat, []).append(item)
 
         for cat, items in pallet_cats.items():
-            items_sorted = sorted(items, key=lambda x: x.get("spread", 0), reverse=True)
-            avg_spread = sum(i.get("spread", 0) for i in items) / len(items) if items else 0
-            total_value = sum(i.get("total_msrp", 0) for i in items)
+            priced_items = [
+                item for item in items
+                if item.get("total_msrp") is not None
+                and float(item.get("total_msrp") or 0) > 0
+                and item.get("spread") is not None
+            ]
+            price_metrics_available = bool(priced_items)
+            sort_items = priced_items if price_metrics_available else items
+            items_sorted = sorted(
+                sort_items,
+                key=lambda item: (
+                    float(item.get("spread") or 0)
+                    if price_metrics_available
+                    else float(item.get("current_bid") or 0)
+                ),
+                reverse=True,
+            )
+            avg_spread = (
+                sum(float(item["spread"]) for item in priced_items) / len(priced_items)
+                if priced_items else None
+            )
+            total_value = (
+                sum(float(item["total_msrp"]) for item in priced_items)
+                if priced_items else None
+            )
 
             html = index_template.render(
                 category=cat,
@@ -281,6 +342,8 @@ class SiteGenerator:
                 total_listings=len(items),
                 avg_spread=avg_spread,
                 total_value=total_value,
+                price_metrics_available=price_metrics_available,
+                priced_listing_count=len(priced_items),
                 base_url=self.base_url,
                 generated_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
             )
@@ -295,8 +358,16 @@ class SiteGenerator:
             itad_cats.setdefault(cat, []).append(item)
 
         for cat, items in itad_cats.items():
-            items_sorted = sorted(items, key=lambda x: x.get("avg_market_price", 0), reverse=True)
-            model_medians = [float(i.get("median_asking_price", i.get("avg_market_price", 0))) for i in items if i.get("median_asking_price", i.get("avg_market_price")) is not None]
+            items_sorted = sorted(
+                items,
+                key=lambda item: item.get("avg_market_price") or 0,
+                reverse=True,
+            )
+            model_medians = [
+                float(item.get("median_asking_price", item.get("avg_market_price")))
+                for item in items
+                if item.get("median_asking_price", item.get("avg_market_price")) is not None
+            ]
             avg_price = median(model_medians) if model_medians else 0
 
             html = itad_index_template.render(
