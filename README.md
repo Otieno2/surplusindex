@@ -187,3 +187,8 @@ The server scraper reads the public Dell rack-server model catalogue and follows
 ## Safe manual build validation
 
 The GitHub Actions workflow supports manual validation without publishing or changing tracked data. On a manual run, `deploy_site` defaults to `false`; the generated Pages artifact can be inspected without deploying it, and the scraped JSON/CSV files are not committed. Set `use_demo_data=false` to exercise live sources. Set `allow_similarity_warnings=true` only when you want the build to continue and preserve its artifact/logs after a similarity warning. A manual deployment requires an explicit `deploy_site=true`, and demo-data runs are blocked from both deployment and data commits. Scheduled builds retain their existing deploy-and-track behavior.
+
+
+## Build diagnostics on similarity failures
+
+The production workflow preserves an inspection artifact after static-site generation even when the similarity gate fails. It includes the generated HTML, the similarity-check log, and a JSON report containing every violating page pair and its score. The 40% gate remains enforced; the artifact makes failures inspectable without publishing the site. The inspection artifact is retained for 14 days.

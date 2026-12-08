@@ -1,6 +1,10 @@
+import json
 from pathlib import Path
 
 from bs4 import BeautifulSoup
+from click.testing import CliRunner
+
+import main as main_module
 
 from generators.similarity_checker import SimilarityChecker
 from generators.site_generator import SiteGenerator
@@ -203,3 +207,54 @@ def test_manual_build_defaults_to_dry_run_and_never_publishes_demo_data() -> Non
     assert "demo-data runs cannot publish" in workflow
     assert workflow.count(guard) == 2
     assert "Continue the build after a similarity warning; this alone does not publish the site" in workflow
+
+
+
+def test_similarity_check_writes_full_json_report_before_failing(tmp_path: Path, monkeypatch) -> None:
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+    repeated = (
+        "<html><body><main><h1>GSA lot detail</h1>"
+        "This listing contains the same detailed description of network switches, "
+        "enterprise equipment, power supplies, and included accessories. "
+        "The source listing includes model identifiers and condition notes."
+        "</main></body></html>"
+    )
+    (output_dir / "first.html").write_text(repeated, encoding="utf-8")
+    (output_dir / "second.html").write_text(repeated, encoding="utf-8")
+    monkeypatch.setattr(main_module, "OUTPUT_DIR", output_dir)
+
+    report_path = tmp_path / "diagnostics" / "similarity_report.json"
+    result = CliRunner().invoke(
+        main_module.cli,
+        [
+            "check",
+            "--sample-size",
+            "10",
+            "--report-json",
+            str(report_path),
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert report_path.exists()
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["passed"] is False
+    assert report["total_violations"] == 1
+    assert report["violations"][0]["page_a"] in {"first.html", "second.html"}
+    assert report["violations"][0]["page_b"] in {"first.html", "second.html"}
+
+
+def test_similarity_report_keeps_all_violations_not_only_first_twenty(tmp_path: Path) -> None:
+    checker = SimilarityChecker(max_similarity=0.0)
+    repeated = (
+        "<main>Repeated listing content with enough terms to compare "
+        "server hardware model details and manufacturer configuration.</main>"
+    )
+    for index in range(8):
+        (tmp_path / f"listing-{index}.html").write_text(repeated, encoding="utf-8")
+
+    report = checker.check_pages(str(tmp_path), sample_size=10)
+
+    assert report["total_violations"] == len(report["violations"])
+    assert report["total_violations"] > 20
