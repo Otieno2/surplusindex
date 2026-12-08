@@ -152,8 +152,17 @@ class PalletScraper(BaseScraper):
             for link in soup.select("a[href*='/listing'], a[href*='/product']")
         ]
 
+    @staticmethod
+    def _gsa_value(item: dict[str, Any], *keys: str) -> Any:
+        """Return the first populated GSA API field across supported key casing."""
+        for key in keys:
+            value = item.get(key)
+            if value is not None and str(value).strip():
+                return value
+        return None
+
     def _fetch_gsa(self, path: str) -> list[dict[str, Any]]:
-        """Fetch live GSA listings through its documented public API."""
+        """Fetch GSA auction facts without inferring fields the API does not publish."""
         api_key = os.getenv("GSA_API_KEY", "DEMO_KEY")
         url = f"{self.SOURCES['gsa']['base_url']}{path}"
         try:
@@ -172,31 +181,86 @@ class PalletScraper(BaseScraper):
 
         listings: list[dict[str, Any]] = []
         for item in payload.get("Results", payload.get("results", [])):
-            title = str(item.get("itemName") or item.get("ItemName") or "GSA surplus lot").strip()
+            title = str(self._gsa_value(item, "itemName", "ItemName") or "GSA surplus lot").strip()
             if not title:
                 continue
-            high_bid = self._parse_money(item.get("highBidAmount") or item.get("HighBidAmount"))
-            lot_info = item.get("lotInfo") or item.get("LotInfo") or []
-            item_count = len(lot_info) if isinstance(lot_info, list) else 1
-            sale_no = item.get("saleNo", item.get("SaleNo", "unknown"))
-            lot_no = item.get("lotNo", item.get("LotNo", "unknown"))
-            end_time = item.get("aucEndDt") or item.get("AucEndDt")
+
+            raw_high_bid = self._gsa_value(item, "highBidAmount", "HighBidAmount")
+            high_bid = self._parse_money(raw_high_bid) if raw_high_bid is not None else None
+            lot_info = self._gsa_value(item, "lotInfo", "LotInfo")
+            item_count = len(lot_info) if isinstance(lot_info, list) and lot_info else None
+
+            sale_no = self._gsa_value(item, "saleNo", "SaleNo") or "unknown"
+            lot_no = self._gsa_value(item, "lotNo", "LotNo") or "unknown"
+            start_time = self._gsa_value(item, "aucStartDt", "AucStartDt")
+            end_time = self._gsa_value(item, "aucEndDt", "AucEndDt")
+            raw_status = self._gsa_value(item, "auctionStatus", "AuctionStatus")
+            if raw_status is None and any(key in item for key in ("auctionStatus", "AuctionStatus")):
+                auction_status = "Scheduled"
+            else:
+                status_code = str(raw_status).strip().upper() if raw_status is not None else ""
+                auction_status = {"A": "Active", "P": "Preview"}.get(
+                    status_code, str(raw_status).strip() if raw_status is not None else None
+                )
+
+            property_address = ", ".join(
+                str(value).strip()
+                for value in (
+                    self._gsa_value(item, "propertyAddr1", "PropertyAddr1"),
+                    self._gsa_value(item, "propertyAddr2", "PropertyAddr2"),
+                    self._gsa_value(item, "propertyAddr3", "PropertyAddr3"),
+                )
+                if value is not None and str(value).strip()
+            ) or None
+            instructions = [
+                str(value).strip()
+                for value in (
+                    self._gsa_value(item, "instruction1", "Instruction1"),
+                    self._gsa_value(item, "instruction2", "Instruction2"),
+                    self._gsa_value(item, "instruction3", "Instruction3"),
+                )
+                if value is not None and str(value).strip()
+            ]
+            raw_reserve = self._gsa_value(item, "reserve", "Reserve")
+            raw_increment = self._gsa_value(item, "aucIncrement", "AucIncrement")
+            raw_bidders = self._gsa_value(item, "biddersCount", "BiddersCount")
+            raw_url = self._gsa_value(item, "itemDescURL", "ItemDescURL")
+            raw_image = self._gsa_value(item, "imageURL", "ImageURL")
+
             listings.append({
                 "auction_id": f"GSA-{sale_no}-{lot_no}",
                 "title": title,
                 "platform": "GSA Auctions",
-                "total_msrp": 0.0,
+                "total_msrp": None,
                 "current_bid": high_bid,
-                "spread": 0.0,
-                "spread_pct": 0.0,
+                "spread": None,
+                "spread_pct": None,
                 "number_of_items": item_count,
-                "cost_per_unit": round(high_bid / item_count, 2),
-                "condition": "Mixed",
+                "cost_per_unit": None,
+                "condition": None,
                 "hours_remaining": self._estimate_hours_remaining(end_time),
-                "num_bids": int(item.get("biddersCount") or item.get("BiddersCount") or 0),
+                "num_bids": int(raw_bidders) if raw_bidders is not None else None,
                 "end_time": end_time,
+                "start_time": start_time,
+                "auction_status": auction_status,
+                "lot_description": self._gsa_value(item, "lotDescript", "LotDescript"),
+                "agency_name": self._gsa_value(item, "agencyName", "AgencyName"),
+                "bureau_name": self._gsa_value(item, "bureauName", "BureauName"),
+                "property_address": property_address,
+                "property_city": self._gsa_value(item, "propertyCity", "PropertyCity"),
+                "property_state": self._gsa_value(item, "propertyState", "PropertyState"),
+                "property_zip": self._gsa_value(item, "propertyZip", "PropertyZip"),
+                "location_org": self._gsa_value(item, "locationOrg", "LocationOrg"),
+                "location_street": self._gsa_value(item, "locationStreet", "LocationStreet"),
+                "location_city": self._gsa_value(item, "locationCity", "LocationCity"),
+                "location_state": self._gsa_value(item, "locationState", "LocationState"),
+                "location_zip": self._gsa_value(item, "locationZip", "LocationZip"),
+                "reserve_amount": self._parse_money(raw_reserve) if raw_reserve is not None else None,
+                "bid_increment": self._parse_money(raw_increment) if raw_increment is not None else None,
+                "instructions": instructions,
+                "image_url": raw_image,
                 "scraped_at": datetime.now(timezone.utc).isoformat(),
-                "source_url": item.get("itemDescURL") or item.get("ItemDescURL") or "https://www.gsaauctions.gov/",
+                "source_url": urljoin("https://www.gsaauctions.gov/", str(raw_url)) if raw_url else "https://www.gsaauctions.gov/",
                 "category": "government-surplus",
             })
         return listings
