@@ -55,7 +55,7 @@ def test_gsa_api_payload_is_normalized() -> None:
     assert records[0]["total_msrp"] is None
     assert records[0]["spread"] is None
     assert records[0]["spread_pct"] is None
-    assert records[0]["number_of_items"] == 1
+    assert records[0]["number_of_items"] is None
     assert records[0]["cost_per_unit"] is None
     assert records[0]["auction_status"] == "Active"
     assert records[0]["lot_description"] == "Dell enterprise equipment; see source manifest."
