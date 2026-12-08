@@ -187,8 +187,8 @@ class PalletScraper(BaseScraper):
 
             raw_high_bid = self._gsa_value(item, "highBidAmount", "HighBidAmount")
             high_bid = self._parse_money(raw_high_bid) if raw_high_bid is not None else None
-            lot_info = self._gsa_value(item, "lotInfo", "LotInfo")
-            item_count = len(lot_info) if isinstance(lot_info, list) and lot_info else None
+            # The documented GSA auction fields do not provide a reliable item count.
+            item_count = None
 
             sale_no = self._gsa_value(item, "saleNo", "SaleNo") or "unknown"
             lot_no = self._gsa_value(item, "lotNo", "LotNo") or "unknown"
