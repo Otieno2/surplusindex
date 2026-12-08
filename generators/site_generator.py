@@ -317,9 +317,8 @@ class SiteGenerator:
                 and item.get("spread") is not None
             ]
             price_metrics_available = bool(priced_items)
-            sort_items = priced_items if price_metrics_available else items
             items_sorted = sorted(
-                sort_items,
+                items,
                 key=lambda item: (
                     float(item.get("spread") or 0)
                     if price_metrics_available
