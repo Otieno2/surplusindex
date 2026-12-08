@@ -247,11 +247,12 @@ def test_similarity_check_writes_full_json_report_before_failing(tmp_path: Path,
 
 def test_similarity_report_keeps_all_violations_not_only_first_twenty(tmp_path: Path) -> None:
     checker = SimilarityChecker(max_similarity=0.0)
+    repeated = (
+        "<main>Repeated listing content with enough terms to compare "
+        "server hardware model details and manufacturer configuration.</main>"
+    )
     for index in range(8):
-        (tmp_path / f"listing-{index}.html").write_text(
-            f"<main>Unique listing content with enough terms for page {index} and server hardware model details.</main>",
-            encoding="utf-8",
-        )
+        (tmp_path / f"listing-{index}.html").write_text(repeated, encoding="utf-8")
 
     report = checker.check_pages(str(tmp_path), sample_size=10)
 
