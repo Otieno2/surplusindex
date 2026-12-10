@@ -2,6 +2,7 @@ from unittest.mock import Mock, patch
 
 from bs4 import BeautifulSoup
 
+from generators.llm_summarizer import LLMSummarizer
 from scrapers.itad_scraper import ITADScraper
 from scrapers.pallet_scraper import PalletScraper
 
@@ -30,39 +31,117 @@ def test_gsa_api_payload_is_normalized() -> None:
         "results": [{
             "SaleNo": "A1",
             "LotNo": 7,
+            "LotSequence": 7,
             "ItemName": "Dell servers and switches",
             "HighBidAmount": "$250.00",
             "BiddersCount": 2,
-            "LotInfo": [{"LotSequence": 1}],
             "ItemDescURL": "https://gsaauctions.gov/item/A1/7",
             "LotDescript": "Dell enterprise equipment; see source manifest.",
             "AgencyName": "Department of Example",
             "BureauName": "Field Operations",
+            "PropertyAddr1": "EPA Warehouse",
+            "PropertyAddr2": "Attn surplus office",
+            "PropertyAddr3": "11029 Kenwood Road",
             "PropertyCity": "Denver",
             "PropertyState": "CO",
+            "PropertyZip": "80202null",
+            "LocationOrg": "Federal Surplus Property",
+            "LocationStAddr": "800 Main Street",
+            "LocationCity": "Springfield",
+            "LocationST": "IL",
+            "LocationZip": "62703null",
+            "SaleLocation": "Denver Federal Center",
             "AuctionStatus": "A",
-            "AucEndDt": "2026-12-20T17:00:00Z",
+            "AucStartDt": "2026-12-10",
+            "AucEndDt": "2026-12-20",
             "Reserve": "$300.00",
             "AucIncrement": "$25.00",
+            "InactivityTime": 30,
+            "Instruction1": "Inspection by appointment.",
+            "ContractOfficer": "Jane Public",
+            "COEmail": "auction@example.gov",
+            "COPhone": "2025550100",
         }]
     }
     response.raise_for_status.return_value = None
     with patch.object(scraper.session, "get", return_value=response):
         records = scraper._fetch_gsa("/assets/gsaauctions/v2/auctions")
-    assert records[0]["auction_id"] == "GSA-A1-7"
-    assert records[0]["current_bid"] == 250.0
-    assert records[0]["source_url"].endswith("A1/7")
-    assert records[0]["total_msrp"] is None
-    assert records[0]["spread"] is None
-    assert records[0]["spread_pct"] is None
-    assert records[0]["number_of_items"] is None
-    assert records[0]["cost_per_unit"] is None
-    assert records[0]["auction_status"] == "Active"
-    assert records[0]["lot_description"] == "Dell enterprise equipment; see source manifest."
-    assert records[0]["agency_name"] == "Department of Example"
-    assert records[0]["property_city"] == "Denver"
-    assert records[0]["reserve_amount"] == 300.0
-    assert records[0]["bid_increment"] == 25.0
+
+    listing = records[0]
+    assert listing["auction_id"] == "GSA-A1-7"
+    assert listing["lot_sequence"] == 7
+    assert listing["current_bid"] == 250.0
+    assert listing["source_url"].endswith("A1/7")
+    assert listing["total_msrp"] is None
+    assert listing["spread"] is None
+    assert listing["spread_pct"] is None
+    assert listing["number_of_items"] is None
+    assert listing["cost_per_unit"] is None
+    assert listing["auction_status"] == "Active"
+    assert listing["lot_description"] == "Dell enterprise equipment; see source manifest."
+    assert listing["agency_name"] == "Department of Example"
+    assert listing["bureau_name"] == "Field Operations"
+    assert listing["property_address"] == "EPA Warehouse, Attn surplus office, 11029 Kenwood Road"
+    assert listing["property_city"] == "Denver"
+    assert listing["property_zip"] == "80202"
+    assert listing["sale_location"] == "Denver Federal Center"
+    assert listing["location_street"] == "800 Main Street"
+    assert listing["location_city"] == "Springfield"
+    assert listing["location_state"] == "IL"
+    assert listing["location_zip"] == "62703"
+    assert listing["sale_bidders_count"] == 2
+    assert listing["num_bids"] is None
+    assert listing["reserve_amount"] == 300.0
+    assert listing["bid_increment"] == 25.0
+    assert listing["inactivity_time"] == 30
+    assert listing["contract_officer"] == "Jane Public"
+    assert listing["contract_officer_email"] == "auction@example.gov"
+    assert listing["contract_officer_phone"] == "2025550100"
+
+
+def test_gsa_summary_contains_lot_evidence_not_repeated_sale_metadata() -> None:
+    listing = {
+        "platform": "GSA Auctions",
+        "title": "HP Printer",
+        "auction_id": "GSA-A1-7",
+        "lot_description": "HP LaserJet printer; model 4250.",
+        "current_bid": 125.0,
+        "agency_name": "Environmental Protection Agency",
+        "location_city": "Denver",
+        "auction_status": "Active",
+        "sale_bidders_count": 6,
+        "reserve_amount": 0.0,
+        "bid_increment": 10.0,
+        "start_time": "2026-12-10",
+        "end_time": "2026-12-17",
+    }
+
+    summary = LLMSummarizer().summarize_pallet(listing)
+
+    assert "HP LaserJet printer; model 4250." in summary
+    assert "125.00" in summary
+    assert "Environmental Protection Agency" not in summary
+    assert "Denver" not in summary
+    assert "Active" not in summary
+    assert "Bidders" not in summary
+    assert "reserve" not in summary.lower()
+    assert "bid increment" not in summary.lower()
+    assert "2026-12-10" not in summary
+
+
+def test_gsa_summary_is_empty_when_no_lot_specific_text_or_bid_exists() -> None:
+    summary = LLMSummarizer().summarize_pallet({
+        "platform": "GSA Auctions",
+        "title": "HP Printer",
+        "auction_id": "GSA-A1-7",
+        "lot_description": None,
+        "current_bid": None,
+        "agency_name": "Environmental Protection Agency",
+        "auction_status": "Active",
+        "sale_bidders_count": 6,
+    })
+
+    assert summary == ""
 
 
 def test_gsa_listing_without_optional_quantity_keeps_unknowns_unestimated() -> None:
