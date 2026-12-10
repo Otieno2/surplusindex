@@ -3,7 +3,7 @@ from unittest.mock import Mock, patch
 from bs4 import BeautifulSoup
 
 from generators.llm_summarizer import LLMSummarizer
-from scrapers.itad_scraper import ITADScraper
+from scrapers.itad_scraper import HARDWARE_CATEGORIES, ITADScraper
 from scrapers.pallet_scraper import PalletScraper
 
 
@@ -241,6 +241,81 @@ def test_ebay_campaign_header_uses_returned_affiliate_url(monkeypatch) -> None:
     assert listings[0]["affiliate_tracked"] is True
     assert listings[0]["listing_url"].endswith("campid=1234567890")
 
+
+
+def test_pcliquidations_catalogue_models_match_live_server_titles() -> None:
+    catalogue_models = HARDWARE_CATEGORIES["servers"]["models"]
+    live_title_examples = {
+        "Dell PowerEdge R340": "Dell PowerEdge R340 Rack Server Xeon E-2246G 3.6GHz",
+        "Dell PowerEdge R730": "Dell PowerEdge R730 Rack Server Intel Xeon E5-2640 v4 2.40GHz",
+        "Dell PowerEdge T320": "Dell PowerEdge T320 Tower Server Xeon E5-1410 2.80GHz",
+        "HP ProLiant DL120 G5": "HP ProLiant DL120 G5 1U Rack Server Xeon X3430 2.40GHz",
+        "HP ProLiant DL380 Gen9": "HP ProLiant DL380 Gen9 Rack-Mounted Server 2x Xeon E5-2687W V4",
+        "IBM X3250 M3": "IBM X3250 M3 Rack Server Xeon 3400 series 2.53Ghz",
+        "Supermicro 5018D-MTF": "Supermicro SuperServer 5018D-MTF Intel Xeon E3-1230 v3 8GB DDR3",
+        "Supermicro SYS-5019A-FTN4": "Supermicro Super Server SYS-5019A-FTN4 Intel Atom C3758 Grade A",
+    }
+
+    for model, title in live_title_examples.items():
+        assert model in catalogue_models
+        assert ITADScraper._matches_model(model, title)
+
+
+def test_pcliquidations_product_links_are_parsed_without_known_card_classes() -> None:
+    scraper = ITADScraper(delay_range=(0, 0))
+    soup = BeautifulSoup(
+        """
+        <main>
+          <span class="price">Page-wide promotional price $99.99</span>
+          <div class="grid-tile">
+            <a href="/p148744-dell-poweredge-r340-rack">
+              <h3>Dell PowerEdge R340 Rack Server Xeon E-2246G 3.6GHz</h3>
+            </a>
+            <div class="pricing">
+              <span class="sale-price">USD$514.95</span>
+              <span class="old-price">$1,312.99</span>
+            </div>
+            <span class="condition">Refurbished - Grade B</span>
+          </div>
+          <div class="grid-tile">
+            <a href="/p153496-hp-proliant-dl380-gen9">
+              <h3>HP ProLiant DL380 Gen9 Rack Server Xeon E5-2697A V4</h3>
+            </a>
+            <div class="pricing">
+              <span class="sale-price">$999.95</span>
+              <span class="old-price">$2,275.99</span>
+            </div>
+          </div>
+        </main>
+        """,
+        "lxml",
+    )
+
+    r340 = scraper._extract_html_observations(
+        soup,
+        "pcliquidations",
+        "https://www.pcliquidations.com",
+        "Dell PowerEdge R340",
+    )
+    dl380 = scraper._extract_html_observations(
+        soup,
+        "pcliquidations",
+        "https://www.pcliquidations.com",
+        "HP ProLiant DL380 Gen9",
+    )
+
+    assert len(r340) == 1
+    assert r340[0]["price"] == 514.95
+    assert r340[0]["currency"] == "USD"
+    assert r340[0]["condition"] == "Refurbished - Grade B"
+    assert r340[0]["listing_url"] == (
+        "https://www.pcliquidations.com/p148744-dell-poweredge-r340-rack"
+    )
+    assert len(dl380) == 1
+    assert dl380[0]["price"] == 999.95
+    assert dl380[0]["listing_url"] == (
+        "https://www.pcliquidations.com/p153496-hp-proliant-dl380-gen9"
+    )
 
 
 def test_itad_price_record_separates_condition_groups() -> None:
