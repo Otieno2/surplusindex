@@ -375,12 +375,28 @@ class ITADScraper(BaseScraper):
                 if not product_path.search(href):
                     continue
 
-                # If a standard product-card selector already captured this
-                # link, don't add a second wrapper for the same listing.
-                if any(
-                    candidate is anchor or anchor in candidate.select("a[href]")
-                    for candidate in cards
-                ):
+                # A standard selector is sufficient only if that candidate
+                # already contains both a matching model title and a parseable
+                # price. Otherwise continue upward to find the actual card.
+                already_parsed = False
+                for candidate in cards:
+                    if anchor not in candidate.select("a[href]"):
+                        continue
+                    title_node = candidate.select_one(
+                        "h1, h2, h3, h4, .product-title, [itemprop='name'], [class*='title']"
+                    )
+                    candidate_title = (
+                        title_node.get_text(" ", strip=True)
+                        if title_node
+                        else str(candidate.get("data-name") or candidate.get("aria-label") or "")
+                    )
+                    if (
+                        self._matches_model(model, candidate_title)
+                        and self._extract_card_price(candidate) is not None
+                    ):
+                        already_parsed = True
+                        break
+                if already_parsed:
                     continue
 
                 parent = anchor.parent
