@@ -24,6 +24,15 @@ HARDWARE_CATEGORIES = {
             "Dell PowerEdge R640",
             "Dell PowerEdge R750",
             "Dell PowerEdge R650",
+            # Additional exact models observed in the live PCLiquidations server catalogue.
+            "Dell PowerEdge R340",
+            "Dell PowerEdge R730",
+            "Dell PowerEdge T320",
+            "HP ProLiant DL120 G5",
+            "HP ProLiant DL380 Gen9",
+            "IBM X3250 M3",
+            "Supermicro 5018D-MTF",
+            "Supermicro SYS-5019A-FTN4",
             "HP ProLiant DL380 Gen10",
             "HP ProLiant DL360 Gen10",
             "HP ProLiant DL380 Gen11",
@@ -342,10 +351,14 @@ class ITADScraper(BaseScraper):
         base_url: str,
         model: str,
     ) -> list[dict[str, Any]]:
-        """Extract prices only from identifiable product cards with a matching title.
+        """Extract a matching model's price from one identifiable product card.
 
-        Page-wide prices, shipping totals, navigation prices, and cards with no
-        identifiable matching model are deliberately ignored.
+        The PCLiquidations catalogue uses product-detail links whose paths start
+        with a numeric product ID (for example, /p153496-product-name). When its
+        card wrapper does not match a known selector, use that link to locate the
+        smallest surrounding card containing exactly one product URL, a matching
+        title, and an explicit price. This avoids treating page-wide prices as
+        individual listings.
         """
         cards: list[Tag] = []
         seen_cards: set[int] = set()
@@ -354,6 +367,52 @@ class ITADScraper(BaseScraper):
                 if isinstance(candidate, Tag) and id(candidate) not in seen_cards:
                     seen_cards.add(id(candidate))
                     cards.append(candidate)
+
+        if source.casefold() == "pcliquidations":
+            product_path = re.compile(r"/p\d+(?:-|/)", re.IGNORECASE)
+            for anchor in soup.select("a[href]"):
+                href = str(anchor.get("href") or "").strip()
+                if not product_path.search(href):
+                    continue
+
+                # If a standard product-card selector already captured this
+                # link, don't add a second wrapper for the same listing.
+                if any(
+                    candidate is anchor or anchor in candidate.select("a[href]")
+                    for candidate in cards
+                ):
+                    continue
+
+                parent = anchor.parent
+                depth = 0
+                while isinstance(parent, Tag) and parent.name not in {"body", "html"} and depth < 8:
+                    parent_product_urls = {
+                        str(link.get("href") or "").strip()
+                        for link in parent.select("a[href]")
+                        if product_path.search(str(link.get("href") or ""))
+                    }
+                    # A parent containing multiple product links is a grid or
+                    # category wrapper, not an individual listing card.
+                    if len(parent_product_urls) > 1:
+                        break
+
+                    title_node = parent.select_one(
+                        "h1, h2, h3, h4, .product-title, [itemprop='name'], [class*='title']"
+                    )
+                    title = (
+                        title_node.get_text(" ", strip=True)
+                        if title_node
+                        else anchor.get_text(" ", strip=True)
+                        or str(anchor.get("title") or anchor.get("aria-label") or "")
+                    )
+                    if self._matches_model(model, title) and self._extract_card_price(parent):
+                        if id(parent) not in seen_cards:
+                            seen_cards.add(id(parent))
+                            cards.append(parent)
+                        break
+
+                    parent = parent.parent
+                    depth += 1
 
         observations: list[dict[str, Any]] = []
         observed_at = datetime.now(timezone.utc).isoformat()
@@ -374,7 +433,15 @@ class ITADScraper(BaseScraper):
                 continue
 
             price_value, currency = price
-            link = card.select_one("a[href]")
+            product_link = next(
+                (
+                    link for link in card.select("a[href]")
+                    if source.casefold() == "pcliquidations"
+                    and product_path.search(str(link.get("href") or ""))
+                ),
+                None,
+            ) if source.casefold() == "pcliquidations" else None
+            link = product_link or card.select_one("a[href]")
             listing_url = urljoin(base_url, str(link.get("href"))) if link else ""
             condition_node = card.select_one(
                 ".condition, [itemprop='itemCondition'], [class*='condition']"
@@ -441,6 +508,12 @@ class ITADScraper(BaseScraper):
                 soup,
                 source_name,
                 config["base_url"],
+                model,
+            )
+            logger.info(
+                "%s matched %d priced listing(s) for %s",
+                source_name,
+                len(source_observations),
                 model,
             )
             if config.get("model_detail_pages"):
