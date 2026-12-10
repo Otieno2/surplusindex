@@ -19,7 +19,7 @@
   <div class="flex items-start justify-between flex-wrap gap-3">
     <div>
       <h1 class="text-2xl font-bold text-surface-900">{{ listing.title }}</h1>
-      <div class="flex items-center gap-2 mt-2">
+      <div class="flex items-center gap-2 mt-2" {% if listing.platform == "GSA Auctions" %}data-similarity-exclude="true"{% endif %}>
         <span class="text-xs bg-surface-100 text-surface-600 px-2 py-0.5 rounded-full">{{ listing.platform }}</span>
         <span class="text-xs bg-surface-100 text-surface-600 px-2 py-0.5 rounded-full">{{ listing.category | replace('-', ' ') | title }}</span>
         {% if listing.condition %}
@@ -32,7 +32,7 @@
       </div>
     </div>
     {% if listing.hours_remaining %}
-    <div class="text-right">
+    <div class="text-right" {% if listing.platform == "GSA Auctions" %}data-similarity-exclude="true"{% endif %}>
       <p class="text-xs text-surface-500 uppercase">Closes In</p>
       <p class="text-xl font-bold {% if listing.hours_remaining < 6 %}text-red-600{% else %}text-surface-900{% endif %}">
         {{ "%.0f" | format(listing.hours_remaining) }}h
@@ -83,39 +83,51 @@
   {% endif %}
 </div>
 
-<!-- LLM Summary (minimal, data-anchored) -->
+<!-- Lot-specific summary only; repeated sale metadata remains in the source details panel -->
+{% if summary %}
 <div class="bg-white rounded-xl border border-surface-200 p-5 mb-8">
   <p class="text-sm text-surface-600 leading-relaxed" data-similarity-summary="true">{{ summary }}</p>
 </div>
+{% endif %}
 
 {% if listing.platform == "GSA Auctions" %}
 <section class="bg-white rounded-xl border border-surface-200 p-5 mb-8" aria-labelledby="gsa-details-heading">
-  <h2 id="gsa-details-heading" class="font-bold text-surface-900 mb-3">Published GSA auction details</h2>
+  <div data-similarity-exclude="true">
+    <h2 id="gsa-details-heading" class="font-bold text-surface-900 mb-3">Published GSA auction details</h2>
+  </div>
   {% if listing.lot_description %}
   <p class="text-sm text-surface-700 leading-relaxed mb-4">{{ listing.lot_description }}</p>
   {% endif %}
-  <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
-    {% if listing.auction_id %}<div><dt class="text-xs uppercase text-surface-500">Sale / lot reference</dt><dd class="font-medium">{{ listing.auction_id }}</dd></div>{% endif %}
-    {% if listing.agency_name %}<div><dt class="text-xs uppercase text-surface-500">Agency</dt><dd class="font-medium">{{ listing.agency_name }}</dd></div>{% endif %}
-    {% if listing.bureau_name %}<div><dt class="text-xs uppercase text-surface-500">Bureau</dt><dd class="font-medium">{{ listing.bureau_name }}</dd></div>{% endif %}
-    {% if listing.property_address or listing.property_city or listing.property_state or listing.property_zip %}
-    <div><dt class="text-xs uppercase text-surface-500">Property address</dt><dd class="font-medium">{{ [listing.property_address, listing.property_city, listing.property_state, listing.property_zip] | select | join(", ") }}</dd></div>
+  <div data-similarity-exclude="true">
+    <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+      {% if listing.auction_id %}<div><dt class="text-xs uppercase text-surface-500">Sale / lot reference</dt><dd class="font-medium">{{ listing.auction_id }}</dd></div>{% endif %}
+      {% if listing.lot_sequence is defined and listing.lot_sequence is not none %}<div><dt class="text-xs uppercase text-surface-500">Lot sequence</dt><dd class="font-medium">{{ listing.lot_sequence }}</dd></div>{% endif %}
+      {% if listing.agency_name %}<div><dt class="text-xs uppercase text-surface-500">Agency</dt><dd class="font-medium">{{ listing.agency_name }}</dd></div>{% endif %}
+      {% if listing.bureau_name and listing.bureau_name != listing.agency_name %}<div><dt class="text-xs uppercase text-surface-500">Bureau</dt><dd class="font-medium">{{ listing.bureau_name }}</dd></div>{% endif %}
+      {% if listing.property_address or listing.property_city or listing.property_state or listing.property_zip %}
+      <div><dt class="text-xs uppercase text-surface-500">Property location</dt><dd class="font-medium">{{ [listing.property_address, listing.property_city, listing.property_state, listing.property_zip] | select | join(", ") }}</dd></div>
+      {% endif %}
+      {% if listing.sale_location or listing.location_org or listing.location_street or listing.location_city or listing.location_state or listing.location_zip %}
+      <div><dt class="text-xs uppercase text-surface-500">Sale / pickup location</dt><dd class="font-medium">{{ [listing.sale_location, listing.location_org, listing.location_street, listing.location_city, listing.location_state, listing.location_zip] | select | join(", ") }}</dd></div>
+      {% endif %}
+      {% if listing.start_time %}<div><dt class="text-xs uppercase text-surface-500">Auction start</dt><dd class="font-medium">{{ listing.start_time }}</dd></div>{% endif %}
+      {% if listing.end_time %}<div><dt class="text-xs uppercase text-surface-500">Auction end</dt><dd class="font-medium">{{ listing.end_time }}</dd></div>{% endif %}
+      {% if listing.reserve_amount is not none %}<div><dt class="text-xs uppercase text-surface-500">Published reserve amount</dt><dd class="font-medium">&#36;{{ "%.2f" | format(listing.reserve_amount) }}</dd></div>{% endif %}
+      {% if listing.bid_increment is not none %}<div><dt class="text-xs uppercase text-surface-500">Bid increment</dt><dd class="font-medium">&#36;{{ "%.2f" | format(listing.bid_increment) }}</dd></div>{% endif %}
+      {% if listing.sale_bidders_count is defined and listing.sale_bidders_count is not none %}<div><dt class="text-xs uppercase text-surface-500">Bidders on this sale</dt><dd class="font-medium">{{ listing.sale_bidders_count }}</dd></div>{% endif %}
+      {% if listing.inactivity_time is defined and listing.inactivity_time is not none %}<div><dt class="text-xs uppercase text-surface-500">Inactivity period</dt><dd class="font-medium">{{ listing.inactivity_time }} minutes</dd></div>{% endif %}
+      {% if listing.contract_officer %}<div><dt class="text-xs uppercase text-surface-500">Contracting officer</dt><dd class="font-medium">{{ listing.contract_officer }}</dd></div>{% endif %}
+      {% if listing.contract_officer_email %}<div><dt class="text-xs uppercase text-surface-500">Contracting officer email</dt><dd class="font-medium"><a href="mailto:{{ listing.contract_officer_email }}">{{ listing.contract_officer_email }}</a></dd></div>{% endif %}
+      {% if listing.contract_officer_phone %}<div><dt class="text-xs uppercase text-surface-500">Contracting officer phone</dt><dd class="font-medium">{{ listing.contract_officer_phone }}</dd></div>{% endif %}
+    </dl>
+    {% if listing.instructions %}
+    <div class="mt-4"><h3 class="text-xs uppercase text-surface-500 mb-2">Inspection / removal instructions</h3><ul class="list-disc pl-5 space-y-1 text-sm text-surface-700">{% for instruction in listing.instructions %}<li>{{ instruction }}</li>{% endfor %}</ul></div>
     {% endif %}
-    {% if listing.location_org or listing.location_street or listing.location_city or listing.location_state or listing.location_zip %}
-    <div><dt class="text-xs uppercase text-surface-500">Pickup / location record</dt><dd class="font-medium">{{ [listing.location_org, listing.location_street, listing.location_city, listing.location_state, listing.location_zip] | select | join(", ") }}</dd></div>
-    {% endif %}
-    {% if listing.start_time %}<div><dt class="text-xs uppercase text-surface-500">Auction start</dt><dd class="font-medium">{{ listing.start_time }}</dd></div>{% endif %}
-    {% if listing.end_time %}<div><dt class="text-xs uppercase text-surface-500">Auction end</dt><dd class="font-medium">{{ listing.end_time }}</dd></div>{% endif %}
-    {% if listing.reserve_amount is not none %}<div><dt class="text-xs uppercase text-surface-500">Published reserve</dt><dd class="font-medium">&#36;{{ "%.2f" | format(listing.reserve_amount) }}</dd></div>{% endif %}
-    {% if listing.bid_increment is not none %}<div><dt class="text-xs uppercase text-surface-500">Bid increment</dt><dd class="font-medium">&#36;{{ "%.2f" | format(listing.bid_increment) }}</dd></div>{% endif %}
-  </dl>
-  {% if listing.instructions %}
-  <div class="mt-4"><h3 class="text-xs uppercase text-surface-500 mb-2">Auction instructions</h3><ul class="list-disc pl-5 space-y-1 text-sm text-surface-700">{% for instruction in listing.instructions %}<li>{{ instruction }}</li>{% endfor %}</ul></div>
-  {% endif %}
+    <p class="text-xs text-surface-500 mt-4">The public GSA feed does not publish retail MSRP. No retail valuation, savings estimate, or per-item price is inferred on this page.</p>
+  </div>
   {% if listing.image_url %}
   <img src="{{ listing.image_url }}" alt="Source image for {{ listing.title }}" loading="lazy" class="mt-4 max-h-72 rounded-lg object-contain">
   {% endif %}
-  <p class="text-xs text-surface-500 mt-4">The public GSA feed does not publish retail MSRP. No retail valuation, savings estimate, or per-item price is inferred on this page.</p>
 </section>
 {% endif %}
 

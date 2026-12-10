@@ -127,27 +127,58 @@ def test_gsa_listing_page_uses_source_details_and_omits_unpublished_pricing(tmp_
         "cost_per_unit": None,
         "condition": None,
         "hours_remaining": 0,
-        "num_bids": 2,
+        "num_bids": None,
+        "sale_bidders_count": 2,
         "auction_status": "Active",
+        "lot_sequence": 7,
         "lot_description": "Dell enterprise equipment; see source manifest.",
         "agency_name": "Department of Example",
         "bureau_name": "Field Operations",
+        "property_address": "EPA Warehouse, 11029 Kenwood Road",
         "property_city": "Denver",
         "property_state": "CO",
+        "property_zip": "80202",
+        "sale_location": "Denver Federal Center",
+        "location_org": "Federal Surplus Property",
+        "location_street": "800 Main Street",
+        "location_city": "Springfield",
+        "location_state": "IL",
+        "location_zip": "62703",
         "reserve_amount": 300.0,
         "bid_increment": 25.0,
+        "inactivity_time": 30,
+        "contract_officer": "Jane Public",
+        "contract_officer_email": "auction@example.gov",
+        "contract_officer_phone": "2025550100",
         "instructions": ["Inspection by appointment."],
-        "source_url": "https://gsaauctions.gov/item/A1/7",
+        "source_url": "https://www.gsaauctions.gov/auctions/preview/12345",
     }
     SiteGenerator(output_dir=str(tmp_path)).generate([listing], [])
 
     detail = (tmp_path / "pallets" / "gsa-a1-7.html").read_text(encoding="utf-8")
-    page_text = BeautifulSoup(detail, "lxml").get_text(" ", strip=True)
+    soup = BeautifulSoup(detail, "lxml")
+    page_text = soup.get_text(" ", strip=True)
+    summary = soup.select_one("[data-similarity-summary]")
+    sale_metadata = soup.select_one("section[aria-labelledby='gsa-details-heading'] [data-similarity-exclude]")
+
     assert "Dell enterprise equipment; see source manifest." in page_text
     assert "Department of Example" in page_text
     assert "Denver" in page_text
+    assert "Federal Surplus Property" in page_text
+    assert "800 Main Street" in page_text
     assert "Inspection by appointment." in page_text
+    assert "Bidders on this sale" in page_text
+    assert "Jane Public" in page_text
+    assert "2025550100" in page_text
     assert "250.00" in page_text
+    assert summary is not None
+    summary_text = summary.get_text(" ", strip=True)
+    assert "Dell enterprise equipment; see source manifest." in summary_text
+    assert "250.00" in summary_text
+    assert "Department of Example" not in summary_text
+    assert "Denver" not in summary_text
+    assert "Active" not in summary_text
+    assert sale_metadata is not None
     assert "Total MSRP" not in page_text
     assert "Spread Rank" not in page_text
     assert "$0.00" not in page_text

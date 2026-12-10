@@ -36,64 +36,13 @@ class LLMSummarizer:
 
     @staticmethod
     def _template_summarize_gsa_pallet(listing: dict[str, Any]) -> str:
-        """Describe a GSA lot from its source metadata without invented estimates."""
-        title = str(listing.get("title") or "GSA surplus lot").strip()
-        auction_id = str(listing.get("auction_id") or "identifier unavailable")
-        parts = [f"{title} is listed on GSA Auctions under lot {auction_id}."]
-
+        """Summarize only lot-specific GSA evidence, not repeated sale-level metadata."""
+        parts: list[str] = []
         description = listing.get("lot_description")
         if description:
-            parts.append(f"Published lot description: {str(description).strip()}.")
-
-        agency = listing.get("agency_name")
-        bureau = listing.get("bureau_name")
-        if agency and bureau:
-            parts.append(f"Selling organization: {agency}, {bureau}.")
-        elif agency or bureau:
-            parts.append(f"Selling organization: {agency or bureau}.")
-
-        location_parts = [
-            listing.get("location_org"),
-            listing.get("location_street"),
-            listing.get("location_city"),
-            listing.get("location_state"),
-            listing.get("location_zip"),
-        ]
-        location = ", ".join(str(value).strip() for value in location_parts if value)
-        if not location:
-            location_parts = [
-                listing.get("property_address"),
-                listing.get("property_city"),
-                listing.get("property_state"),
-                listing.get("property_zip"),
-            ]
-            location = ", ".join(str(value).strip() for value in location_parts if value)
-        if location:
-            parts.append(f"Recorded property or pickup location: {location}.")
-
-        if listing.get("auction_status"):
-            parts.append(f"Auction status: {listing['auction_status']}.")
+            parts.append(f"Lot description: {str(description).strip()}.")
         if listing.get("current_bid") is not None:
-            parts.append(f"Published high bid: ${float(listing['current_bid']):,.2f}.")
-        if listing.get("num_bids") is not None:
-            parts.append(f"Published bidder count: {listing['num_bids']}.")
-        if listing.get("reserve_amount") is not None:
-            parts.append(f"Published reserve: ${float(listing['reserve_amount']):,.2f}.")
-        if listing.get("bid_increment") is not None:
-            parts.append(f"Published bid increment: ${float(listing['bid_increment']):,.2f}.")
-        if listing.get("start_time"):
-            parts.append(f"Auction start: {listing['start_time']}.")
-        if listing.get("end_time"):
-            parts.append(f"Auction end: {listing['end_time']}.")
-
-        if listing.get("number_of_items") is None:
-            parts.append("The source record does not specify a reliable item count.")
-        else:
-            parts.append(f"The source record lists {listing['number_of_items']} item entries.")
-        parts.append(
-            "The public GSA auction feed does not publish retail MSRP, so this page does not estimate "
-            "retail value, savings, or a per-item price."
-        )
+            parts.append(f"Published current high bid: ${float(listing['current_bid']):,.2f}.")
         return " ".join(parts)
 
     def summarize_hardware(self, record: dict[str, Any]) -> str:
