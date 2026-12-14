@@ -342,6 +342,22 @@ class ITADScraper(BaseScraper):
                 price = self._parse_price_and_currency(str(raw_value), str(currency_hint or ""))
                 if price is not None:
                     return price
+
+        # Some live catalogue themes render the sale price as plain text rather
+        # than inside a recognised price class. Only inspect this individual
+        # product card, and prefer an explicitly marked current price. Ignore
+        # struck-through / old-price nodes so page-wide promotions cannot leak
+        # into a listing observation.
+        for node in card.find_all(string=re.compile(r"(?:USD\s*\$|US\s*\$|\$)\s*[\d,]+(?:\.\d{1,2})?")):
+            parent = node.parent if isinstance(node.parent, Tag) else None
+            if parent is None:
+                continue
+            classes = " ".join(parent.get("class", [])).casefold()
+            if any(marker in classes for marker in ("old", "was", "original", "strike", "compare")):
+                continue
+            price = self._parse_price_and_currency(str(node), str(currency_hint or ""))
+            if price is not None:
+                return price
         return None
 
     def _extract_html_observations(
@@ -421,7 +437,23 @@ class ITADScraper(BaseScraper):
                         else anchor.get_text(" ", strip=True)
                         or str(anchor.get("title") or anchor.get("aria-label") or "")
                     )
+                    href_path = str(anchor.get("href") or "").split("?", 1)[0]
+                    slug = re.sub(r"^/p\d+[-/]", "", href_path, flags=re.IGNORECASE)
+                    slug_title = re.sub(r"[-_/]+", " ", slug).strip()
+                    # Current PCL catalogue cards can expose the product title
+                    # only through the /p<id>-<product-slug> link, with the
+                    # visible title and price rendered in generic sibling nodes.
+                    if not self._matches_model(model, title) and self._matches_model(model, slug_title):
+                        title = slug_title
+                    if not self._matches_model(model, title):
+                        # Last-resort text check remains scoped to this one
+                        # product card (the loop stops before multi-product grids).
+                        card_text = parent.get_text(" ", strip=True)
+                        if self._matches_model(model, card_text):
+                            title = slug_title if self._matches_model(model, slug_title) else card_text
                     if self._matches_model(model, title) and self._extract_card_price(parent):
+                        if title_node is None:
+                            parent["data-name"] = title
                         if id(parent) not in seen_cards:
                             seen_cards.add(id(parent))
                             cards.append(parent)
