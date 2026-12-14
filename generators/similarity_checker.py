@@ -48,9 +48,10 @@ class SimilarityChecker:
             filepath for filepath in discovered_files
             if self._is_noindex_page(filepath)
         ]
+        noindex_file_set = set(noindex_files)
         indexable_files = [
             filepath for filepath in discovered_files
-            if filepath not in set(noindex_files)
+            if filepath not in noindex_file_set
         ]
         if len(indexable_files) > sample_size:
             # Sample only pages eligible for indexing so noindex records do not
