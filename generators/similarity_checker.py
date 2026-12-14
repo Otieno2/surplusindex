@@ -6,6 +6,7 @@ import random
 import re
 from pathlib import Path
 
+from bs4 import BeautifulSoup
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
@@ -43,36 +44,33 @@ class SimilarityChecker:
             Dict with results: passed, avg_similarity, max_similarity, violations.
         """
         html_files = list(Path(output_dir).rglob("*.html"))
-        if len(html_files) < 2:
-            return {
-                "passed": True,
-                "total_pages": len(html_files),
-                "avg_similarity": 0.0,
-                "max_similarity": 0.0,
-                "violations": [],
-                "sample_size": len(html_files),
-                "pairs_checked": 0,
-                "threshold": self.max_similarity,
-                "total_violations": 0,
-            }
-
         if len(html_files) > sample_size:
             # Keep CI results reproducible while retaining sampling support.
             html_files = random.Random(0).sample(sorted(html_files), sample_size)
 
         page_texts: list[str] = []
         page_paths: list[str] = []
+        noindex_pages: list[str] = []
+        unscored_pages: list[str] = []
 
         for fpath in html_files:
+            if self._is_noindex_page(fpath):
+                noindex_pages.append(fpath.name)
+                continue
             text = self._extract_text(fpath)
             if text:
                 page_texts.append(text)
                 page_paths.append(str(fpath))
+            else:
+                unscored_pages.append(fpath.name)
 
         if len(page_texts) < 2:
             return {
                 "passed": True,
+                "discovered_pages": len(html_files),
                 "total_pages": len(page_texts),
+                "noindex_pages": sorted(noindex_pages),
+                "unscored_pages": sorted(unscored_pages),
                 "avg_similarity": 0.0,
                 "max_similarity": 0.0,
                 "violations": [],
@@ -115,7 +113,10 @@ class SimilarityChecker:
 
         result = {
             "passed": len(violations) == 0,
+            "discovered_pages": len(html_files),
             "total_pages": len(page_texts),
+            "noindex_pages": sorted(noindex_pages),
+            "unscored_pages": sorted(unscored_pages),
             "sample_size": len(page_texts),
             "pairs_checked": pair_count,
             "avg_similarity": round(avg_sim, 4),
@@ -141,6 +142,19 @@ class SimilarityChecker:
             )
 
         return result
+
+    @staticmethod
+    def _is_noindex_page(filepath: Path) -> bool:
+        """Detect an explicit robots noindex directive before scoring page content."""
+        try:
+            soup = BeautifulSoup(filepath.read_text(encoding="utf-8"), "lxml")
+        except (OSError, UnicodeError) as exc:
+            logger.warning("Failed to inspect robots metadata in %s: %s", filepath, exc)
+            return False
+
+        robots = soup.find("meta", attrs={"name": re.compile(r"^robots$", re.IGNORECASE)})
+        directives = str(robots.get("content") or "").casefold().split(",") if robots else []
+        return any(directive.strip() == "noindex" for directive in directives)
 
     @staticmethod
     def _is_template_pallet_summary(text: str) -> bool:
