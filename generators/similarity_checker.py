@@ -43,20 +43,29 @@ class SimilarityChecker:
         Returns:
             Dict with results: passed, avg_similarity, max_similarity, violations.
         """
-        html_files = list(Path(output_dir).rglob("*.html"))
-        if len(html_files) > sample_size:
-            # Keep CI results reproducible while retaining sampling support.
-            html_files = random.Random(0).sample(sorted(html_files), sample_size)
+        discovered_files = sorted(Path(output_dir).rglob("*.html"))
+        noindex_files = [
+            filepath for filepath in discovered_files
+            if self._is_noindex_page(filepath)
+        ]
+        indexable_files = [
+            filepath for filepath in discovered_files
+            if filepath not in set(noindex_files)
+        ]
+        if len(indexable_files) > sample_size:
+            # Sample only pages eligible for indexing so noindex records do not
+            # consume the comparison budget.
+            indexable_files = random.Random(0).sample(indexable_files, sample_size)
 
         page_texts: list[str] = []
         page_paths: list[str] = []
-        noindex_pages: list[str] = []
+        noindex_pages = [
+            str(filepath.relative_to(Path(output_dir)))
+            for filepath in noindex_files
+        ]
         unscored_pages: list[str] = []
 
-        for fpath in html_files:
-            if self._is_noindex_page(fpath):
-                noindex_pages.append(fpath.name)
-                continue
+        for fpath in indexable_files:
             text = self._extract_text(fpath)
             if text:
                 page_texts.append(text)
@@ -67,7 +76,7 @@ class SimilarityChecker:
         if len(page_texts) < 2:
             return {
                 "passed": True,
-                "discovered_pages": len(html_files),
+                "discovered_pages": len(discovered_files),
                 "total_pages": len(page_texts),
                 "noindex_pages": sorted(noindex_pages),
                 "unscored_pages": sorted(unscored_pages),
@@ -113,7 +122,7 @@ class SimilarityChecker:
 
         result = {
             "passed": len(violations) == 0,
-            "discovered_pages": len(html_files),
+            "discovered_pages": len(discovered_files),
             "total_pages": len(page_texts),
             "noindex_pages": sorted(noindex_pages),
             "unscored_pages": sorted(unscored_pages),
