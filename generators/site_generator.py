@@ -18,6 +18,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 from xml.sax.saxutils import escape
 
+from bs4 import BeautifulSoup
 from jinja2 import Environment, FileSystemLoader
 
 from generators.llm_summarizer import LLMSummarizer
@@ -383,12 +384,30 @@ class SiteGenerator:
 
         return count
 
+    @staticmethod
+    def _is_noindex_page(html_file: Path) -> bool:
+        """Return whether a generated page explicitly asks search engines not to index it."""
+        try:
+            soup = BeautifulSoup(html_file.read_text(encoding="utf-8"), "lxml")
+        except (OSError, UnicodeError) as exc:
+            logger.warning("Could not inspect robots metadata for %s: %s", html_file, exc)
+            return False
+
+        robots = soup.find("meta", attrs={"name": "robots"})
+        directives = str(robots.get("content") or "").casefold().split(",") if robots else []
+        return any(directive.strip() == "noindex" for directive in directives)
+
     def _generate_sitemap(self) -> None:
-        """Generate an XML sitemap and robots.txt using absolute canonical URLs."""
-        pages = sorted(
-            str(html_file.relative_to(self.output_dir)).replace("\\", "/")
-            for html_file in self.output_dir.rglob("*.html")
-        )
+        """Generate a sitemap containing only pages eligible for search indexing."""
+        html_files = sorted(self.output_dir.rglob("*.html"))
+        pages: list[str] = []
+        noindex_pages: list[str] = []
+        for html_file in html_files:
+            relative_path = str(html_file.relative_to(self.output_dir)).replace("\\", "/")
+            if self._is_noindex_page(html_file):
+                noindex_pages.append(relative_path)
+            else:
+                pages.append(relative_path)
 
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         sitemap_entries: list[str] = []
@@ -429,7 +448,9 @@ class SiteGenerator:
 
         # Also generate a JSON API endpoint with summary data.
         api_data = {
-            "total_pages": len(pages),
+            "total_pages": len(html_files),
+            "indexable_pages": len(pages),
+            "noindex_pages": len(noindex_pages),
             "sitemap_urls": len(sitemap_entries),
             "site_url": self.base_url or None,
             "generated_at": datetime.now(timezone.utc).isoformat(),

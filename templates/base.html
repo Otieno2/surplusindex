@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}SurplusIndex{% endblock %} | Surplus &amp; Hardware Intelligence</title>
   <meta name="description" content="{% block meta_desc %}Source-backed liquidation auction listings and enterprise hardware asking prices. Review listing evidence, pricing methods, and data freshness.{% endblock %}">
-  <meta name="robots" content="index, follow">
+  <meta name="robots" content="{% block robots %}index, follow{% endblock %}">
   <link rel="canonical" href="{{ base_url }}/{% block canonical %}{% endblock %}">
 
   <!-- Open Graph -->

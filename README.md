@@ -192,3 +192,8 @@ The GitHub Actions workflow supports manual validation without publishing or cha
 ## Build diagnostics on similarity failures
 
 The production workflow preserves an inspection artifact after static-site generation even when the similarity gate fails. It includes the generated HTML, the similarity-check log, and a JSON report containing every violating page pair and its score. The 40% gate remains enforced; the artifact makes failures inspectable without publishing the site. The inspection artifact is retained for 14 days.
+
+
+## Search indexing for thin government auction records
+
+GSA auction detail pages are indexed only when the source provides at least 100 characters of lot-specific description or inspection/removal instructions. Short or missing source narratives remain visible through the site's category pages, but receive a `noindex, follow` directive and are omitted from the XML sitemap. The similarity gate evaluates indexable pages only and reports noindex/unscored pages separately; it does not turn thin source records into artificial unique content. The 100-character rule is a conservative publishing threshold for this project, not a claim about a search engine's ranking formula.
