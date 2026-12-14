@@ -544,3 +544,37 @@ def test_servermonkey_model_lookup_requires_all_model_tokens() -> None:
         "HP ProLiant DL380",
         hpe_catalogue.get_text(" ", strip=True),
     )
+
+
+def test_pcliquidations_fallback_reads_product_slug_and_plain_text_sale_price() -> None:
+    scraper = ITADScraper(delay_range=(0, 0))
+    soup = BeautifulSoup(
+        """
+        <main>
+          <span class="site-promo">Special offer $99.99</span>
+          <div class="catalog-tile">
+            <a href="/p148744-dell-poweredge-r340-rack">
+              <img alt="Dell PowerEdge R340 Rack Server" />
+            </a>
+            <div>USD$514.95</div>
+            <div>Was $1,312.99</div>
+            <div>Refurbished - Grade B</div>
+          </div>
+        </main>
+        """,
+        "lxml",
+    )
+
+    records = scraper._extract_html_observations(
+        soup,
+        "pcliquidations",
+        "https://www.pcliquidations.com",
+        "Dell PowerEdge R340",
+    )
+
+    assert len(records) == 1
+    assert records[0]["price"] == 514.95
+    assert records[0]["currency"] == "USD"
+    assert records[0]["listing_url"] == (
+        "https://www.pcliquidations.com/p148744-dell-poweredge-r340-rack"
+    )
