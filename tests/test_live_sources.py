@@ -578,3 +578,53 @@ def test_pcliquidations_fallback_reads_product_slug_and_plain_text_sale_price() 
     assert records[0]["listing_url"] == (
         "https://www.pcliquidations.com/p148744-dell-poweredge-r340-rack"
     )
+
+
+
+def test_liquidation_affiliate_link_is_only_attached_when_configured(monkeypatch) -> None:
+    html = """
+    <a href="/auction/view?id=456">Servers, 10 Units, MSRP $12,000</a>
+    <div>Current Bid: $250.00</div><div>Est. Retail: $12,000.00</div>
+    """
+    soup = BeautifulSoup(html, "lxml")
+    card = PalletScraper._find_liquidation_cards(soup)[0]
+    scraper = PalletScraper(delay_range=(0, 0))
+
+    monkeypatch.setenv(
+        "LIQUIDATION_AFFILIATE_URL",
+        "https://publisher.example.test/approved-cj-tracking-link",
+    )
+    liquidation = scraper._extract_listing_data(
+        card, "Liquidation.com", "https://www.liquidation.com"
+    )
+    direct = scraper._extract_listing_data(
+        card, "DirectLiquidation", "https://www.directliquidation.com"
+    )
+
+    assert liquidation is not None
+    assert liquidation["affiliate_tracked"] is True
+    assert liquidation["affiliate_url"] == (
+        "https://publisher.example.test/approved-cj-tracking-link"
+    )
+    assert liquidation["source_url"].endswith("/auction/view?id=456")
+    assert direct is not None
+    assert direct["affiliate_tracked"] is False
+    assert direct["affiliate_url"] is None
+
+
+def test_liquidation_listing_has_no_affiliate_link_without_approved_url(monkeypatch) -> None:
+    monkeypatch.delenv("LIQUIDATION_AFFILIATE_URL", raising=False)
+    scraper = PalletScraper(delay_range=(0, 0))
+    soup = BeautifulSoup(
+        '<a href="/auction/view?id=789">Laptops, 10 Units, MSRP $5,000</a>'
+        '<div>Current Bid: $100</div><div>Est. Retail: $5,000</div>',
+        "lxml",
+    )
+    card = PalletScraper._find_liquidation_cards(soup)[0]
+    listing = scraper._extract_listing_data(
+        card, "Liquidation.com", "https://www.liquidation.com"
+    )
+
+    assert listing is not None
+    assert listing["affiliate_tracked"] is False
+    assert listing["affiliate_url"] is None
