@@ -187,16 +187,30 @@
 
 {% endif %}
 
-<!-- Affiliate CTA -->
+<!-- Auction referral CTA -->
 <div class="bg-gradient-to-r from-brand-600 to-brand-700 rounded-xl p-6 mb-8 text-white" data-similarity-exclude="true">
   <div class="flex items-center justify-between flex-wrap gap-4">
     <div>
       <h3 class="font-bold text-lg">Interested in this lot?</h3>
-      <p class="text-sm text-brand-100 mt-1">View this auction on {{ listing.platform }} for full manifest details and bidding.</p>
+      <p class="text-sm text-brand-100 mt-1">Review the original auction record and confirm all sale terms with {{ listing.platform }}.</p>
+      {% if listing.affiliate_tracked %}
+      <p class="text-xs text-brand-100 mt-3 max-w-2xl">Affiliate disclosure: SurplusIndex may earn a referral commission if you register, bid, or complete a transaction through our Liquidation.com partner link. This does not affect the prices or auction data shown here.</p>
+      {% endif %}
     </div>
-    <a href="{{ listing.source_url }}" target="_blank" rel="nofollow noopener" class="bg-white text-brand-700 font-bold px-6 py-3 rounded-lg hover:bg-brand-50 transition text-sm inline-block">
-      View Auction &rarr;
-    </a>
+    <div class="flex flex-wrap gap-2">
+      {% if listing.affiliate_tracked %}
+      <a href="{{ listing.affiliate_url }}" target="_blank" rel="sponsored nofollow noopener" class="bg-white text-brand-700 font-bold px-5 py-3 rounded-lg hover:bg-brand-50 transition text-sm inline-block">
+        Explore Liquidation.com &rarr;
+      </a>
+      <a href="{{ listing.source_url }}" target="_blank" rel="nofollow noopener" class="border border-white/70 text-white font-semibold px-5 py-3 rounded-lg hover:bg-white/10 transition text-sm inline-block">
+        Original auction record
+      </a>
+      {% else %}
+      <a href="{{ listing.source_url }}" target="_blank" rel="nofollow noopener" class="bg-white text-brand-700 font-bold px-6 py-3 rounded-lg hover:bg-brand-50 transition text-sm inline-block">
+        View Auction &rarr;
+      </a>
+      {% endif %}
+    </div>
   </div>
 </div>
 
