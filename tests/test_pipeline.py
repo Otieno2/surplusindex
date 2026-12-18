@@ -156,7 +156,40 @@ def test_gsa_listing_page_uses_source_details_and_omits_unpublished_pricing(tmp_
         "instructions": ["Inspection by appointment."],
         "source_url": "https://www.gsaauctions.gov/auctions/preview/12345",
     }
-    SiteGenerator(output_dir=str(tmp_path)).generate([listing], [])
+    history = {
+        "version": 1,
+        "source": "live",
+        "auctions": [{
+            "auction_id": "GSA-A1-7",
+            "title": "Dell enterprise equipment",
+            "source_url": listing["source_url"],
+            "observations": [
+                {
+                    "observed_at": "2026-12-18T10:00:00+00:00",
+                    "auction_status": "Active",
+                    "current_bid": 250.0,
+                    "end_time": "2026-12-22",
+                    "reserve_amount": 300.0,
+                    "bid_increment": 25.0,
+                    "currency": "USD",
+                    "event_type": "initial",
+                    "changed_fields": ["auction_status", "current_bid"],
+                },
+                {
+                    "observed_at": "2026-12-19T10:00:00+00:00",
+                    "auction_status": "Active",
+                    "current_bid": 275.0,
+                    "end_time": "2026-12-22",
+                    "reserve_amount": 300.0,
+                    "bid_increment": 25.0,
+                    "currency": "USD",
+                    "event_type": "update",
+                    "changed_fields": ["current_bid"],
+                },
+            ],
+        }],
+    }
+    SiteGenerator(output_dir=str(tmp_path)).generate([listing], [], gsa_history=history)
 
     detail = (tmp_path / "pallets" / "gsa-a1-7.html").read_text(encoding="utf-8")
     soup = BeautifulSoup(detail, "lxml")
@@ -187,6 +220,11 @@ def test_gsa_listing_page_uses_source_details_and_omits_unpublished_pricing(tmp_
     assert "$0.00" not in page_text
     assert "Business financing available" not in page_text
     assert "No retail valuation" in page_text
+    assert "Auction history" in page_text
+    assert "Initial observation" in page_text
+    assert "275.00" in page_text
+    assert 'id="gsaBidHistoryChart"' in detail
+    assert "/api/gsa-auction-history.json" in detail
 
 
 def test_similarity_sampling_is_deterministic(tmp_path: Path) -> None:
