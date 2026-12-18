@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{{ listing.title[:60] }}{% endblock %}
+{% block title %}{{ listing.title[:60] }} — {% if listing.platform == 'GSA Auctions' %}Government Surplus{% else %}Auction Listing{% endif %}{% endblock %}
 {% block canonical %}pallets/{{ listing.auction_id | slugify }}.html{% endblock %}
 {% block meta_desc %}{{ listing.title }} — {% if listing.platform == "GSA Auctions" %}GSA auction record{% else %}current bid {% if listing.current_bid is not none %}&#36;{{ "%.2f" | format(listing.current_bid) }}{% else %}not reported{% endif %}{% if listing.total_msrp is not none and listing.total_msrp > 0 %}, observed MSRP &#36;{{ "%.2f" | format(listing.total_msrp) }}{% endif %}{% endif %}. Source: {{ listing.platform }}.{% endblock %}
 {% block robots %}{% if listing.platform == "GSA Auctions" %}{% set lot_specific_text = (listing.lot_description | default("", true)) ~ " " ~ (listing.instructions | default([], true) | join(" ")) %}{% if lot_specific_text | trim | length >= 100 %}index, follow{% else %}noindex, follow{% endif %}{% else %}index, follow{% endif %}{% endblock %}
@@ -10,7 +10,7 @@
 <nav class="text-sm text-surface-500 mb-6">
   <a href="{{ base_url }}/" class="hover:text-brand-600">Dashboard</a>
   <span class="mx-1">/</span>
-  <a href="{{ base_url }}/category/pallets-{{ listing.category | slugify }}.html" class="hover:text-brand-600">{{ listing.category | replace('-', ' ') | title }}</a>
+  <a href="{{ listing.category_url }}" class="hover:text-brand-600">{% if listing.asset_type %}{{ listing.asset_type | replace('-', ' ') | title }}{% else %}{{ listing.category | replace('-', ' ') | title }}{% endif %}</a>
   <span class="mx-1">/</span>
   <span class="text-surface-700">{{ listing.auction_id }}</span>
 </nav>
@@ -22,7 +22,7 @@
       <h1 class="text-2xl font-bold text-surface-900">{{ listing.title }}</h1>
       <div class="flex items-center gap-2 mt-2" {% if listing.platform == "GSA Auctions" %}data-similarity-exclude="true"{% endif %}>
         <span class="text-xs bg-surface-100 text-surface-600 px-2 py-0.5 rounded-full">{{ listing.platform }}</span>
-        <span class="text-xs bg-surface-100 text-surface-600 px-2 py-0.5 rounded-full">{{ listing.category | replace('-', ' ') | title }}</span>
+        <span class="text-xs bg-surface-100 text-surface-600 px-2 py-0.5 rounded-full">{% if listing.asset_type %}{{ listing.asset_type | replace('-', ' ') | title }}{% else %}{{ listing.category | replace('-', ' ') | title }}{% endif %}</span>
         {% if listing.condition %}
         <span class="text-xs bg-amber-50 text-amber-700 px-2 py-0.5 rounded-full">{{ listing.condition }}</span>
         {% endif %}
@@ -124,7 +124,7 @@
     {% if listing.instructions %}
     <div class="mt-4"><h3 class="text-xs uppercase text-surface-500 mb-2">Inspection / removal instructions</h3><ul class="list-disc pl-5 space-y-1 text-sm text-surface-700">{% for instruction in listing.instructions %}<li>{{ instruction }}</li>{% endfor %}</ul></div>
     {% endif %}
-    <p class="text-xs text-surface-500 mt-4">The public GSA feed does not publish retail MSRP. No retail valuation, savings estimate, or per-item price is inferred on this page.</p>
+    <p class="text-xs text-surface-500 mt-4">The public GSA feed does not publish retail MSRP. No retail valuation, savings estimate, or per-item price is inferred on this page. Asset type is a title-based browse classification, not a verified inspection or condition assessment.</p>
   </div>
   {% if listing.image_url %}
   <img src="{{ listing.image_url }}" alt="Source image for {{ listing.title }}" loading="lazy" class="mt-4 max-h-72 rounded-lg object-contain">
