@@ -90,37 +90,46 @@ class LLMSummarizer:
         return self._template_summarize_hardware(record)
 
     def _template_summarize_pallet(self, listing: dict[str, Any]) -> str:
-        """Generate a template-based pallet summary with randomized phrasing."""
-        spread = listing.get("spread", listing["total_msrp"] - listing["current_bid"])
-        spread_pct = listing.get("spread_pct", 0)
-        if spread_pct == 0 and listing["total_msrp"] > 0:
-            spread_pct = round((spread / listing["total_msrp"]) * 100, 1)
-        cost_per = listing.get("cost_per_unit", 0)
+        """Describe only price, quantity, condition, and retail evidence present in a listing."""
+        title = str(listing.get("title") or "This listing")
+        platform = str(listing.get("platform") or "the source marketplace")
+        parts = [f"{title} is listed on {platform}."]
 
-        seed = int(hashlib.md5(listing.get("auction_id", "").encode()).hexdigest()[:8], 16)
-        rng = random.Random(seed)
+        item_count = listing.get("number_of_items")
+        if isinstance(item_count, (int, float)) and item_count > 0:
+            parts.append(f"The source reports {int(item_count)} items.")
 
-        openers = [
-            f"This {listing['platform']} lot contains {listing['number_of_items']} items "
-            f"with a combined retail value of ${listing['total_msrp']:,.0f}.",
-            f"Currently listed on {listing['platform']}, this {listing['number_of_items']}-item "
-            f"lot carries a total MSRP of ${listing['total_msrp']:,.0f}.",
-            f"A {listing['number_of_items']}-unit lot on {listing['platform']} with "
-            f"${listing['total_msrp']:,.0f} in combined retail value.",
-        ]
+        condition = str(listing.get("condition") or "").strip()
+        if condition and condition.casefold() not in {"unspecified", "unknown", "n/a", "mixed"}:
+            parts.append(f"Reported condition: {condition}.")
 
-        closers = [
-            f"At the current bid of ${listing['current_bid']:,.0f}, "
-            f"the liquidation spread is ${spread:,.0f} ({spread_pct:.0f}% below MSRP) "
-            f"at ${cost_per:,.2f} per unit.",
-            f"The active bid of ${listing['current_bid']:,.0f} represents a "
-            f"{spread_pct:.0f}% discount from retail, "
-            f"pricing each item at approximately ${cost_per:,.2f}.",
-            f"Bidding stands at ${listing['current_bid']:,.0f} — a ${spread:,.0f} spread "
-            f"that works out to ${cost_per:,.2f} per unit.",
-        ]
+        ask_price = listing.get("ask_price")
+        current_bid = listing.get("current_bid")
+        price = ask_price if ask_price is not None else current_bid
+        if price is not None:
+            label = "asking price" if ask_price is not None else "current bid"
+            currency = str(listing.get("price_currency") or "USD").upper()
+            parts.append(f"The published {label} is {currency} {float(price):,.2f}.")
 
-        return f"{rng.choice(openers)} {rng.choice(closers)}"
+        retail_value = listing.get("total_msrp")
+        if isinstance(retail_value, (int, float)) and retail_value > 0:
+            parts.append(f"The source reports a retail value of USD {float(retail_value):,.2f}.")
+
+            if price is not None:
+                spread = listing.get("spread")
+                if spread is None:
+                    spread = float(retail_value) - float(price)
+                spread_pct = listing.get("spread_pct")
+                if spread_pct is None and float(retail_value) > 0:
+                    spread_pct = round((float(spread) / float(retail_value)) * 100, 1)
+                if spread_pct is not None:
+                    parts.append(
+                        f"The difference from the reported retail value is USD {float(spread):,.2f} "
+                        f"({float(spread_pct):.1f}%)."
+                    )
+
+        parts.append("Confirm availability, shipping, condition, and sale terms on the original listing.")
+        return " ".join(parts)
 
     def _template_summarize_hardware(self, record: dict[str, Any]) -> str:
         """Describe only listing observations that are present in the record."""
