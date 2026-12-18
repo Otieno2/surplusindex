@@ -8,7 +8,7 @@ A separately deployable React application for private SurplusIndex operations.
 cd admin
 npm install
 cp .env.example .env.local
-# Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env.local
+# Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env.local
 npm run dev
 ```
 
@@ -19,7 +19,7 @@ Deploy this directory as its own project (for example, a separate Cloudflare Pag
 Configure these public client settings in the deployment environment:
 
 - `VITE_SUPABASE_URL`
-- `VITE_SUPABASE_ANON_KEY` (or the Supabase publishable key)
+- `VITE_SUPABASE_PUBLISHABLE_KEY` (or the Supabase publishable key)
 
 Never configure a Supabase service-role or secret key in this frontend. The browser application relies on Supabase Auth and database Row Level Security for authorization.
 
