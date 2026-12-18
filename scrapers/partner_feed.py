@@ -184,7 +184,6 @@ def _load_pallet_rows(path: Path) -> tuple[list[dict[str, Any]], dict[str, int],
                 "source_url": source_url,
                 "affiliate_url": _https_url(row.get("affiliate_url")),
                 "affiliate_tracked": bool(_https_url(row.get("affiliate_url"))),
-                "authorization_reference": authorization_reference,
             }
         )
         counts["accepted"] += 1
@@ -281,7 +280,6 @@ def _load_hardware_rows(path: Path) -> tuple[list[dict[str, Any]], dict[str, int
                 "listing_id": listing_id,
                 "observed_at": observed_at,
                 "price_basis": "listing_asking_price",
-                "authorization_reference": authorization_reference,
             }
         )
         counts["accepted"] += 1
