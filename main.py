@@ -498,8 +498,14 @@ def generate(base_url: str) -> None:
     pallet_file = DATA_DIR / "pallets.json"
     itad_file = DATA_DIR / "itad.json"
 
-    if not pallet_file.exists() or not itad_file.exists():
-        raise click.ClickException("No data files found. Run 'scrape' first.")
+    # A first deployment must be able to publish the site shell before
+    # the first successful scraper run. Missing feeds are represented as
+    # empty datasets, never as synthetic products.
+    ensure_data_dir()
+    if not pallet_file.exists():
+        _write_dataset("pallets", [])
+    if not itad_file.exists():
+        _write_dataset("itad", [])
 
     pallets = _read_records("pallets")
     itad = _read_records("itad")

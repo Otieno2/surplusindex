@@ -105,6 +105,7 @@
           </td>
         </tr>
         {% endfor %}
+        {% if not listings %}<tr><td colspan="8" class="px-4 py-8 text-center text-surface-500">No verified listings in this category yet. Check back after the next successful collection.</td></tr>{% endif %}
       </tbody>
     </table>
   </div>

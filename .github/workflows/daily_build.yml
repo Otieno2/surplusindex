@@ -1,6 +1,13 @@
 name: Daily Scrape, Build & Deploy
 
 on:
+  push:
+    branches:
+      - main
+    # The workflow commits only collected datasets. Ignore those commits to
+    # avoid starting an endless scrape/build loop.
+    paths-ignore:
+      - "data/**"
   schedule:
     # Run daily at 3:00 AM UTC
     - cron: '0 3 * * *'
