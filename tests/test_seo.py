@@ -204,3 +204,27 @@ def test_local_build_without_base_url_omits_sitewide_json_ld(tmp_path: Path) -> 
 
     assert soup.find("link", rel="canonical")["href"] == "/"
     assert soup.find("script", attrs={"type": "application/ld+json"}) is None
+
+
+def test_listing_social_metadata_inherits_its_page_title_and_description(tmp_path: Path) -> None:
+    description = (
+        "This lot contains patient monitoring equipment removed from clinical service. "
+        "The source description identifies the monitor units, included accessories, "
+        "visible wear, and the inspection requirements for prospective purchasers. "
+        "Interested bidders should review the published lot record before arranging pickup."
+    )
+    SiteGenerator(
+        output_dir=str(tmp_path),
+        base_url="https://example.test",
+    ).generate([_gsa_listing("GSA-SOCIAL-001", description)], [])
+
+    detail = (tmp_path / "pallets" / "gsa-social-001.html").read_text(encoding="utf-8")
+    soup = BeautifulSoup(detail, "html.parser")
+
+    page_title = soup.title.get_text()
+    description_content = soup.find("meta", attrs={"name": "description"})["content"]
+    assert "Patient monitor surplus lot" in page_title
+    assert "Patient monitor surplus lot" in soup.find("meta", attrs={"property": "og:title"})["content"]
+    assert soup.find("meta", attrs={"property": "og:description"})["content"] == description_content
+    assert "Patient monitor surplus lot" in soup.find("meta", attrs={"name": "twitter:title"})["content"]
+    assert soup.find("meta", attrs={"name": "twitter:description"})["content"] == description_content
