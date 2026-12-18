@@ -102,7 +102,7 @@ as $$
             from public.admin_users au
             where au.user_id = (select auth.uid())
        );
-$;
+$$;
 
 alter table public.sources enable row level security;
 alter table public.listings enable row level security;
@@ -238,7 +238,7 @@ begin
     end if;
     return new;
 end;
-$;
+$$;
 
 create trigger listings_admin_audit
     after insert or update or delete on public.listings
