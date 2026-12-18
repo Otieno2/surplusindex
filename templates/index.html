@@ -62,6 +62,7 @@
             {% if price_metrics_available %}<td class="px-4 py-3 text-right data-cell">{% if p.spread is not none %}&#36;{{ "%.2f" | format(p.spread) }}{% else %}—{% endif %}</td>{% endif %}
           </tr>
           {% endfor %}
+          {% if not top_pallets %}<tr><td colspan="4" class="px-4 py-8 text-center text-surface-500">No verified auction listings have been collected yet. The live feed has not populated this section.</td></tr>{% endif %}
         </tbody>
       </table>
     </div>
