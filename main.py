@@ -24,6 +24,7 @@ import pandas as pd
 from generators.similarity_checker import SimilarityChecker
 from generators.site_generator import SiteGenerator
 from scrapers.demo_data import generate_demo_itad, generate_demo_pallets
+from scrapers.gsa_history import read_gsa_history, record_gsa_observations
 from scrapers.itad_scraper import ITADScraper
 from scrapers.pallet_scraper import PalletScraper
 from scrapers.partner_feed import load_authorized_partner_feeds, merge_hardware_records
@@ -363,6 +364,14 @@ def collect_data(
         fresh_pallets.extend(partner_pallets)
         fresh_itad = merge_hardware_records(fresh_itad, partner_itad)
 
+        # Track GSA bid/status changes only from this successful live collection.
+        # The separate archive is never populated from demo or synthetic records.
+        gsa_history, gsa_history_status = record_gsa_observations(
+            fresh_pallets,
+            DATA_DIR / "gsa_auction_history.json",
+            collected_at=now,
+        )
+
         has_fresh_data = bool(fresh_pallets or fresh_itad)
         pallets: list[dict[str, Any]] = []
         itad: list[dict[str, Any]] = []
@@ -445,6 +454,7 @@ def collect_data(
             "mode": "live",
             "datasets": dataset_status,
             "partner_feeds": partner_feed_status,
+            "gsa_auction_history": gsa_history_status,
         }
 
     status_path = DATA_DIR / DATA_STATUS_FILE
@@ -457,6 +467,16 @@ def collect_data(
         )
 
     return pallets, itad, status
+
+
+def _copy_gsa_history_to_output(history: dict[str, Any]) -> None:
+    """Publish the public GSA auction change-history archive with the site."""
+    api_dir = OUTPUT_DIR / "api"
+    api_dir.mkdir(parents=True, exist_ok=True)
+    (api_dir / "gsa-auction-history.json").write_text(
+        json.dumps(history, indent=2),
+        encoding="utf-8",
+    )
 
 
 def _copy_data_status_to_output(status: dict[str, Any] | None = None) -> None:
@@ -531,8 +551,10 @@ def generate(base_url: str) -> None:
         base_url=base_url,
     )
     status = _read_previous_status()
-    stats = generator.generate(pallets, itad, data_status=status)
+    gsa_history = read_gsa_history(DATA_DIR / "gsa_auction_history.json")
+    stats = generator.generate(pallets, itad, data_status=status, gsa_history=gsa_history)
     _copy_data_status_to_output(status)
+    _copy_gsa_history_to_output(gsa_history)
 
     logger.info("Generation complete!")
     logger.info("  Pages generated: %d", stats["pages_generated"])
@@ -605,8 +627,10 @@ def build(base_url: str, demo: bool, pallet_count: int, itad_count: int | None) 
         output_dir=str(OUTPUT_DIR),
         base_url=base_url,
     )
-    stats = generator.generate(pallets, itad, data_status=status)
+    gsa_history = read_gsa_history(DATA_DIR / "gsa_auction_history.json")
+    stats = generator.generate(pallets, itad, data_status=status, gsa_history=gsa_history)
     _copy_data_status_to_output(status)
+    _copy_gsa_history_to_output(gsa_history)
     logger.info("Generated %d pages.", stats["pages_generated"])
 
     logger.info("Running similarity check...")

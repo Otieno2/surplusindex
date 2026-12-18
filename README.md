@@ -2,7 +2,7 @@
 
 **Automated liquidation price tracker and IT hardware market index.**
 
-Live data dashboard that tracks pallet auction spreads across Liquidation.com, B-Stock, and DirectLiquidation — plus a "Blue Book" pricing index for used enterprise IT hardware.
+Source-backed market intelligence for government surplus auctions, authorized retail-liquidation listings, and used enterprise hardware asking prices.
 
 ## Architecture
 
@@ -108,20 +108,28 @@ Pages prioritize useful source-backed market data, clear methodology, and origin
 
 ## Tracks
 
-### Track 1: Pallet Tracker
+### Track 1: Government Surplus Browser
 
-Calculates the "Liquidation Spread" (MSRP − Current Bid) for active pallet auctions.
+The current live dataset is collected from the public GSA Auctions feed. Government auction lots are kept separate from retail liquidation pallets.
 
 **Metrics per listing:**
-- Total MSRP vs. current bid
-- Spread (absolute $ and %)
-- Cost per unit
-- Time remaining
-- Condition classification
+- Published auction status and high bid
+- Published auction end date
+- Agency and pickup/property location where supplied
+- Direct link to the original GSA auction record
+- Browse category derived from listing title/description; this is not a verified condition assessment
 
-### Track 2: ITAD Hardware Asking Price Index
+The GSA API does not provide retail MSRP for these lots, so SurplusIndex does not calculate retail discounts or liquidation spreads from government bids.
 
-A source-backed index of current asking prices for used servers, networking gear, GPUs, memory, and more. It is not a completed-sales valuation service.
+SurplusIndex records an initial live observation and later changes to the published high bid, auction status, end date, reserve, or bid increment. Unchanged daily checks are not duplicated. The compact event archive is published at `/api/gsa-auction-history.json` and is retained in `data/gsa_auction_history.json`.
+
+### Track 2: Liquidation Pallet Listings
+
+A separate feed for retail liquidation lots and pallets. Government surplus lots are never counted as liquidation pallets. The collector remains empty until SurplusIndex has an authorized supplier feed or written permission for the relevant data collection and public display.
+
+### Track 3: ITAD Hardware Asking Price Index
+
+ITAD means **IT Asset Disposition**: the process of securely wiping, refurbishing, reselling, recycling, or responsibly disposing of an organisation's retired IT equipment. SurplusIndex's ITAD track is a source-backed index of current asking prices for identifiable used enterprise hardware such as servers, networking gear, GPUs, memory, and storage systems. It is not a completed-sales valuation service.
 
 **Metrics per model:**
 - Median asking price across matching active listings
@@ -197,7 +205,7 @@ MIT
 
 ## Live scraper sources
 
-The live scraper uses current public source paths. Pallet data comes from Liquidation.com, Direct Liquidation, and the documented GSA Auctions API. ITAD pricing uses the official eBay Browse API when `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET` are set, with public HTML sources as additional fallbacks.
+The currently populated live feed is GSA Auctions, which supplies government-surplus auction records. Automated collection from retail liquidation and used-hardware marketplaces is disabled pending an authorized feed or written permission. The authorized supplier CSV importer is available for partners that grant public-display and historical-retention rights. eBay Browse API use for external price-index data is disabled by default and requires specific written authorization; API credentials alone do not enable it.
 
 Install the Playwright browser before live runs:
 
@@ -205,7 +213,7 @@ Install the Playwright browser before live runs:
 python -m playwright install chromium
 ```
 
-Optional credentials are read from `GSA_API_KEY`, `EBAY_CLIENT_ID`, and `EBAY_CLIENT_SECRET`. Set `EBAY_CAMPAIGN_ID` only after joining eBay Partner Network and receiving your campaign ID; the Browse API request then asks eBay to return `itemAffiliateWebUrl` links. Those returned affiliate URLs are used as-is on the listing pages.
+The GSA collector reads `GSA_API_KEY` when supplied and otherwise uses the public demo key subject to the published GSA API limits. The eBay variables above are retained for configuration reference, but external eBay price-index collection is disabled unless the separate written-use approval flag is explicitly enabled.
 
 For Liquidation.com referrals, first apply through Commission Junction and wait for programme approval. Store the publisher-generated tracking destination in the GitHub Actions secret `LIQUIDATION_AFFILIATE_URL`. The build only displays the referral CTA when this secret is configured; the original auction record remains separately accessible. Do not place a guessed URL or an ordinary non-tracking URL in this secret.
 

@@ -172,6 +172,7 @@ class SiteGenerator:
         pallet_data: list[dict[str, Any]],
         itad_data: list[dict[str, Any]],
         data_status: dict[str, Any] | None = None,
+        gsa_history: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Generate the full static site.
 
@@ -181,12 +182,28 @@ class SiteGenerator:
         # visitors see whether figures are live, stale, unavailable, or demo.
         self.env.globals["data_status"] = data_status or {}
 
-        # Derived browse labels do not modify the archived source records.
+        # Derived browse labels and archived history do not modify source records.
+        history_by_id: dict[str, dict[str, Any]] = {}
+        if isinstance(gsa_history, dict) and gsa_history.get("source") == "live":
+            for history_entry in gsa_history.get("auctions", []):
+                if isinstance(history_entry, dict) and history_entry.get("auction_id"):
+                    history_by_id[str(history_entry["auction_id"])] = history_entry
+
         pallet_data = [dict(item) for item in pallet_data]
         for item in pallet_data:
             if str(item.get("platform") or "").casefold() == "gsa auctions":
                 item["asset_type"] = classify_surplus_asset(item)
                 item["auction_status"] = _normalise_gsa_status(item.get("auction_status"))
+                history_entry = history_by_id.get(str(item.get("auction_id") or ""), {})
+                observations = history_entry.get("observations", [])
+                if not isinstance(observations, list):
+                    observations = []
+                item["auction_history"] = observations
+                item["recent_auction_history"] = list(reversed(observations[-10:]))
+                item["bid_history"] = [
+                    observation for observation in observations
+                    if isinstance(observation, dict) and observation.get("current_bid") is not None
+                ]
 
         self._prepare_output_dir()
 
