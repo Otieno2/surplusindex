@@ -3,7 +3,6 @@
 import logging
 import os
 import re
-import time
 from datetime import datetime, timezone
 from statistics import median
 from typing import Any
@@ -141,12 +140,16 @@ class ITADScraper(BaseScraper):
     SOURCES = {
         "pcliquidations": {
             "base_url": "https://www.pcliquidations.com",
+            "enabled": False,
+            "disabled_reason": "Automated access is prohibited by the site terms without a separate written agreement.",
             "search_path": "/refurbished-servers",
             "search_by_model": False,
             "categories": ("servers",),
         },
         "servermonkey": {
             "base_url": "https://www.servermonkey.com",
+            "enabled": False,
+            "disabled_reason": "The current collector receives HTTP 403; no attempt will be made to bypass that restriction.",
             "search_path": "/dell-rack-server",
             "search_by_model": False,
             "model_detail_pages": True,
@@ -520,6 +523,13 @@ class ITADScraper(BaseScraper):
             page_cache = self._itad_source_page_cache = {}
 
         for source_name, config in self.SOURCES.items():
+            if config.get("enabled", True) is False:
+                logger.info(
+                    "Skipping %s: %s",
+                    source_name,
+                    config.get("disabled_reason", "source is disabled"),
+                )
+                continue
             allowed_categories = config.get("categories")
             if allowed_categories and category not in allowed_categories:
                 continue
@@ -686,7 +696,20 @@ class ITADScraper(BaseScraper):
         return round(float(median(usd_prices)), 2) if usd_prices else None
 
     def _search_ebay_listings(self, model: str) -> list[dict[str, Any]]:
-        """Search the official eBay Browse API and retain listing-level evidence."""
+        """Search eBay only after explicit policy approval for this use case.
+
+        SurplusIndex must not use marketplace content to build an external price
+        index unless the marketplace has authorized that specific use in writing.
+        """
+        approved = os.getenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", "").strip().lower() == "true"
+        if not approved:
+            if not getattr(self, "_ebay_policy_notice_logged", False):
+                logger.warning(
+                    "eBay Browse API is disabled pending written approval for use in SurplusIndex's external price index."
+                )
+                self._ebay_policy_notice_logged = True
+            return []
+
         client_id = os.getenv("EBAY_CLIENT_ID")
         client_secret = os.getenv("EBAY_CLIENT_SECRET")
         if not client_id or not client_secret:
@@ -715,25 +738,18 @@ class ITADScraper(BaseScraper):
                 logger.warning("EBAY_CAMPAIGN_ID must be the 10-digit campaign ID supplied by eBay Partner Network.")
 
         try:
-            token = getattr(self, "_ebay_access_token", None)
-            expires_at = float(getattr(self, "_ebay_access_token_expires_at", 0.0))
-            if not token or time.monotonic() >= expires_at:
-                token_response = self.session.post(
-                    "https://api.ebay.com/identity/v1/oauth2/token",
-                    auth=(client_id, client_secret),
-                    headers=headers,
-                    data={
-                        "grant_type": "client_credentials",
-                        "scope": "https://api.ebay.com/oauth/api_scope",
-                    },
-                    timeout=30,
-                )
-                token_response.raise_for_status()
-                token_payload = token_response.json()
-                token = token_payload["access_token"]
-                expires_in = int(token_payload.get("expires_in", 7200))
-                self._ebay_access_token = token
-                self._ebay_access_token_expires_at = time.monotonic() + max(60, expires_in - 60)
+            token_response = self.session.post(
+                "https://api.ebay.com/identity/v1/oauth2/token",
+                auth=(client_id, client_secret),
+                headers=headers,
+                data={
+                    "grant_type": "client_credentials",
+                    "scope": "https://api.ebay.com/oauth/api_scope",
+                },
+                timeout=30,
+            )
+            token_response.raise_for_status()
+            token = token_response.json()["access_token"]
             request_headers["Authorization"] = f"Bearer {token}"
             response = self.session.get(
                 "https://api.ebay.com/buy/browse/v1/item_summary/search",
