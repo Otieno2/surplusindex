@@ -320,7 +320,10 @@ def test_pcliquidations_product_links_are_parsed_without_known_card_classes() ->
     )
 
 
-def test_itad_price_record_separates_condition_groups() -> None:
+def test_itad_price_record_separates_condition_groups(monkeypatch) -> None:
+    monkeypatch.setenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", "true")
+    monkeypatch.setitem(ITADScraper.SOURCES["pcliquidations"], "enabled", True)
+    monkeypatch.setitem(ITADScraper.SOURCES["servermonkey"], "enabled", True)
     scraper = ITADScraper(delay_range=(0, 0))
     scraper._search_ebay_listings = lambda model: [
         {
@@ -390,6 +393,8 @@ def test_itad_condition_normalizer_is_conservative() -> None:
 
 
 def test_pcliquidations_uses_public_catalogue_and_caches_page(monkeypatch) -> None:
+    monkeypatch.setitem(ITADScraper.SOURCES["pcliquidations"], "enabled", True)
+    monkeypatch.delenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", raising=False)
     monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
     monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
     scraper = ITADScraper(delay_range=(0, 0))
