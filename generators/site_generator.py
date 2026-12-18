@@ -174,7 +174,7 @@ class SiteGenerator:
         sort_key = (
             (lambda item: item.get("spread") or 0)
             if price_metrics_available
-            else (lambda item: item.get("current_bid") or 0)
+            else (lambda item: item.get("current_bid") or item.get("ask_price") or 0)
         )
         top_surplus = sorted(
             surplus_listings,
