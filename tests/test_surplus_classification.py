@@ -43,9 +43,13 @@ def test_gsa_records_render_under_government_surplus_not_pallets(tmp_path: Path)
 
     home = BeautifulSoup((tmp_path / "index.html").read_text(encoding="utf-8"), "lxml")
     home_text = home.get_text(" ", strip=True)
-    assert "Government Surplus Auctions" in home_text
-    assert "Collected Listings" in home_text
-    assert "Pallet Auction Listings" not in home_text
+    assert "Government Surplus" in home_text
+    assert "No liquidation pallet listings have been collected yet." in home_text
+    assert "No verified hardware price observations yet." in home_text
+    assert "No verified auction listings have been collected yet." not in home_text
+    assert home.find(id="government-surplus") is not None
+    assert home.find(id="liquidation-pallets") is not None
+    assert home.find(id="hardware-index") is not None
     assert (tmp_path / "category" / "surplus-vehicles.html").exists()
     assert (tmp_path / "category" / "surplus-government-surplus.html").exists()
 
