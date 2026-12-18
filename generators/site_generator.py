@@ -425,11 +425,10 @@ class SiteGenerator:
                 asset_type, items, "Government Surplus", f"surplus-{self._slugify(asset_type)}.html"
             )
         all_surplus = [item for items in surplus_cats.values() for item in items]
-        if all_surplus:
-            render_auction_category(
-                "government-surplus", all_surplus, "Government Surplus",
-                "surplus-government-surplus.html", "All Government Surplus"
-            )
+        render_auction_category(
+            "government-surplus", all_surplus, "Government Surplus",
+            "surplus-government-surplus.html", "All Government Surplus"
+        )
 
         itad_cats: dict[str, list] = {}
         for item in itad_data:
