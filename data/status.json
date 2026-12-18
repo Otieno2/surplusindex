@@ -1,0 +1,18 @@
+{
+  "run_at": "2026-12-18T10:16:04.597552+00:00",
+  "mode": "live",
+  "datasets": {
+    "pallets": {
+      "status": "fresh",
+      "source": "live",
+      "record_count": 850,
+      "last_successful_fetch": "2026-12-18T10:16:04.597552+00:00"
+    },
+    "itad": {
+      "status": "unavailable",
+      "source": "none",
+      "record_count": 0,
+      "last_successful_fetch": null
+    }
+  }
+}
