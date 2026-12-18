@@ -28,6 +28,8 @@ class PalletScraper(BaseScraper):
     SOURCES = {
         "liquidation_com": {
             "base_url": "https://www.liquidation.com",
+            "enabled": False,
+            "disabled_reason": "The marketplace user agreement prohibits spiders, crawlers, and data mining. Re-enable only with an authorized feed or written permission.",
             "categories": [
                 "/wholesale-computers.html",
                 "/consumer-electronics.html",
@@ -55,6 +57,13 @@ class PalletScraper(BaseScraper):
         all_listings: list[dict[str, Any]] = []
 
         for source_name, config in self.SOURCES.items():
+            if config.get("enabled", True) is False:
+                logger.info(
+                    "Skipping %s: %s",
+                    source_name,
+                    config.get("disabled_reason", "source is disabled"),
+                )
+                continue
             logger.info("Scraping %s...", source_name)
             for category_path in config["categories"]:
                 if source_name == "gsa":
@@ -75,8 +84,173 @@ class PalletScraper(BaseScraper):
                     all_listings.extend(listings)
                     logger.info("Found %d listings from %s%s", len(listings), source_name, category_path)
 
+        ebay_listings = self._fetch_ebay_pallets()
+        all_listings.extend(ebay_listings)
+        logger.info("Collected %d eligible liquidation-pallet listings from eBay", len(ebay_listings))
+
         self.close()
         return all_listings
+
+    def _fetch_ebay_pallets(self) -> list[dict[str, Any]]:
+        """Collect pallet listings through eBay's official Browse API.
+
+        Only listings whose titles identify both a pallet and liquidation-type
+        inventory are retained. Fixed-price listings remain asking prices;
+        auction listings remain current bids. Currency is never inferred.
+        """
+        client_id = os.getenv("EBAY_CLIENT_ID", "").strip()
+        client_secret = os.getenv("EBAY_CLIENT_SECRET", "").strip()
+        if not client_id or not client_secret:
+            logger.warning(
+                "eBay pallet collection is disabled: configure EBAY_CLIENT_ID and "
+                "EBAY_CLIENT_SECRET as GitHub Actions secrets."
+            )
+            return []
+
+        try:
+            self._throttle()
+            token_response = self.session.post(
+                "https://api.ebay.com/identity/v1/oauth2/token",
+                auth=(client_id, client_secret),
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                data={
+                    "grant_type": "client_credentials",
+                    "scope": "https://api.ebay.com/oauth/api_scope",
+                },
+                timeout=30,
+            )
+            token_response.raise_for_status()
+            token = token_response.json()["access_token"]
+        except (KeyError, OSError, requests.RequestException, ValueError) as exc:
+            logger.warning("Could not obtain an eBay Browse API token for pallet collection: %s", exc)
+            return []
+
+        request_headers = {
+            "Authorization": f"Bearer {token}",
+            "X-EBAY-C-MARKETPLACE-ID": "EBAY_US",
+        }
+        campaign_id = os.getenv("EBAY_CAMPAIGN_ID", "").strip()
+        if campaign_id and re.fullmatch(r"\d{10}", campaign_id):
+            request_headers["X-EBAY-C-ENDUSERCTX"] = (
+                f"affiliateCampaignId={campaign_id},affiliateReferenceId=surplusindex-pallets"
+            )
+
+        queries = (
+            "liquidation pallet",
+            "customer returns pallet",
+            "overstock pallet",
+            "shelf pulls pallet",
+        )
+        collected: dict[str, dict[str, Any]] = {}
+        for query in queries:
+            try:
+                self._throttle()
+                response = self.session.get(
+                    "https://api.ebay.com/buy/browse/v1/item_summary/search",
+                    params={"q": query, "limit": 50},
+                    headers=request_headers,
+                    timeout=30,
+                )
+                response.raise_for_status()
+                payload = response.json()
+            except (OSError, requests.RequestException, ValueError) as exc:
+                logger.warning("eBay pallet search failed for %r: %s", query, exc)
+                continue
+
+            observed_at = response.headers.get("Date") or datetime.now(timezone.utc).isoformat()
+            for item in payload.get("itemSummaries", []):
+                if not isinstance(item, dict):
+                    continue
+                title = str(item.get("title") or "").strip()
+                lowered = title.casefold()
+                liquidation_terms = (
+                    "liquidation",
+                    "return",
+                    "returns",
+                    "overstock",
+                    "shelf pull",
+                    "shelf pulls",
+                    "wholesale",
+                    "salvage",
+                    "mixed merchandise",
+                )
+                if "pallet" not in lowered or not any(term in lowered for term in liquidation_terms):
+                    continue
+
+                item_id = str(item.get("itemId") or "").strip()
+                listing_url = str(item.get("itemAffiliateWebUrl") or item.get("itemWebUrl") or "").strip()
+                if not item_id or not listing_url:
+                    continue
+
+                buying_options = {
+                    str(value).upper() for value in (item.get("buyingOptions") or [])
+                }
+                is_auction = "AUCTION" in buying_options
+                price_info = (
+                    item.get("currentBidPrice") or item.get("price") or {}
+                    if is_auction
+                    else item.get("price") or {}
+                )
+                try:
+                    price = float(str(price_info.get("value") or "").replace(",", ""))
+                except (TypeError, ValueError):
+                    continue
+                currency = str(price_info.get("currency") or "").upper()
+                if currency != "USD" or not 1.0 < price < 500000.0:
+                    continue
+
+                count_match = re.search(
+                    r"\b(\d{1,5})\s*(?:units|items|pcs|pieces)\b",
+                    title,
+                    re.IGNORECASE,
+                )
+                category = self._classify_ebay_pallet_category(title)
+                condition = str(item.get("condition") or item.get("conditionDescription") or "Unspecified")
+                end_time = str(item.get("itemEndDate") or "") or None
+                try:
+                    bid_count = int(item["bidCount"]) if item.get("bidCount") is not None else None
+                except (TypeError, ValueError):
+                    bid_count = None
+
+                record = {
+                    "auction_id": f"EBAY-{re.sub(r'[^A-Za-z0-9]+', '-', item_id).strip('-')}",
+                    "title": title,
+                    "platform": "eBay",
+                    "category": category,
+                    "total_msrp": None,
+                    "current_bid": round(price, 2) if is_auction else None,
+                    "ask_price": None if is_auction else round(price, 2),
+                    "price_currency": currency,
+                    "price_basis": "current_bid" if is_auction else "listing_asking_price",
+                    "spread": None,
+                    "spread_pct": None,
+                    "number_of_items": int(count_match.group(1)) if count_match else None,
+                    "cost_per_unit": None,
+                    "condition": condition,
+                    "hours_remaining": self._estimate_hours_remaining(end_time),
+                    "num_bids": bid_count,
+                    "end_time": end_time,
+                    "scraped_at": observed_at,
+                    "source_url": listing_url,
+                    "affiliate_url": item.get("itemAffiliateWebUrl") or None,
+                    "affiliate_tracked": bool(item.get("itemAffiliateWebUrl")),
+                    "item_location": item.get("itemLocation") or {},
+                }
+                collected[item_id] = record
+
+        return list(collected.values())
+
+    @staticmethod
+    def _classify_ebay_pallet_category(title: str) -> str:
+        """Assign a broad browse category without inferring pallet contents."""
+        value = title.casefold()
+        if any(word in value for word in ("electronics", "laptop", "computer", "phone", "tablet", "tv")):
+            return "electronics"
+        if any(word in value for word in ("clothing", "apparel", "shoes", "fashion")):
+            return "apparel"
+        if any(word in value for word in ("furniture", "home goods", "household")):
+            return "home-goods"
+        return "general-merchandise"
 
     def _parse_liquidation_com(
         self, soup: BeautifulSoup, base_url: str, category_path: str
