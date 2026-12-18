@@ -189,6 +189,20 @@ class SiteGenerator:
                 if isinstance(history_entry, dict) and history_entry.get("auction_id"):
                     history_by_id[str(history_entry["auction_id"])] = history_entry
 
+        history_observation_count = sum(
+            len(entry.get("observations", []))
+            for entry in history_by_id.values()
+            if isinstance(entry.get("observations"), list)
+        )
+        gsa_history_summary = {
+            "tracked_auctions": len(history_by_id),
+            "observation_count": history_observation_count,
+            "generated_at": (
+                gsa_history.get("generated_at")
+                if isinstance(gsa_history, dict) else None
+            ),
+        }
+
         pallet_data = [dict(item) for item in pallet_data]
         for item in pallet_data:
             if str(item.get("platform") or "").casefold() == "gsa auctions":
@@ -216,7 +230,11 @@ class SiteGenerator:
         }
 
         # Generate homepage
-        self._generate_homepage(pallet_data, itad_data)
+        self._generate_homepage(
+            pallet_data,
+            itad_data,
+            gsa_history_summary=gsa_history_summary,
+        )
         stats["pages_generated"] += 1
         stats["index_pages"] += 1
 
@@ -258,6 +276,8 @@ class SiteGenerator:
         self,
         pallet_data: list[dict[str, Any]],
         itad_data: list[dict[str, Any]],
+        *,
+        gsa_history_summary: dict[str, Any] | None = None,
     ) -> None:
         template = self.env.get_template("index.html")
         surplus_listings = [
@@ -350,6 +370,9 @@ class SiteGenerator:
             active_surplus_count=active_surplus_count,
             preview_surplus_count=preview_surplus_count,
             closing_soon_surplus_count=closing_soon_surplus_count,
+            gsa_history_tracked_count=(gsa_history_summary or {}).get("tracked_auctions", 0),
+            gsa_history_observation_count=(gsa_history_summary or {}).get("observation_count", 0),
+            gsa_history_generated_at=(gsa_history_summary or {}).get("generated_at"),
             total_hardware=len(itad_data),
             total_msrp=total_msrp,
             total_bid_value=total_bid_value,

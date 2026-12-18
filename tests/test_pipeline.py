@@ -192,6 +192,7 @@ def test_gsa_listing_page_uses_source_details_and_omits_unpublished_pricing(tmp_
     SiteGenerator(output_dir=str(tmp_path)).generate([listing], [], gsa_history=history)
 
     detail = (tmp_path / "pallets" / "gsa-a1-7.html").read_text(encoding="utf-8")
+    home = (tmp_path / "index.html").read_text(encoding="utf-8")
     soup = BeautifulSoup(detail, "lxml")
     page_text = soup.get_text(" ", strip=True)
     summary = soup.select_one("[data-similarity-summary]")
@@ -225,6 +226,10 @@ def test_gsa_listing_page_uses_source_details_and_omits_unpublished_pricing(tmp_
     assert "275.00" in page_text
     assert 'id="gsaBidHistoryChart"' in detail
     assert "/api/gsa-auction-history.json" in detail
+    assert "GSA auction history coverage" in home
+    assert "1" in home
+    assert "2" in home
+    assert "Recorded observations" in home
 
 
 def test_live_collection_writes_gsa_history_and_status(tmp_path: Path, monkeypatch) -> None:
