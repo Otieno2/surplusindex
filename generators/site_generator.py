@@ -382,6 +382,42 @@ class SiteGenerator:
             filepath.write_text(html, encoding="utf-8")
             count += 1
 
+        # Keep every category URL used by the navigation available even before
+        # the first successful collection. Empty pages are explicit; they never
+        # contain fabricated listings or prices.
+        for cat in ("consumer-electronics", "computers-networking", "home-garden", "general-merchandise"):
+            filepath = self.output_dir / "category" / f"pallets-{cat}.html"
+            if filepath.exists():
+                continue
+            html = index_template.render(
+                category=cat,
+                listings=[],
+                total_listings=0,
+                avg_spread=None,
+                total_value=None,
+                price_metrics_available=False,
+                priced_listing_count=0,
+                base_url=self.base_url,
+                generated_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+            )
+            filepath.write_text(html, encoding="utf-8")
+            count += 1
+
+        for cat in ("servers", "networking", "gpus", "memory"):
+            filepath = self.output_dir / "category" / f"hardware-{cat}.html"
+            if filepath.exists():
+                continue
+            html = itad_index_template.render(
+                category=cat,
+                hardware_items=[],
+                total_items=0,
+                avg_price=0,
+                base_url=self.base_url,
+                generated_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+            )
+            filepath.write_text(html, encoding="utf-8")
+            count += 1
+
         return count
 
     @staticmethod
