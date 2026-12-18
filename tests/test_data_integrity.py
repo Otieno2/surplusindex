@@ -113,3 +113,22 @@ def test_generated_pages_display_demo_data_warning(tmp_path):
     homepage = (tmp_path / "index.html").read_text()
     assert "DEMO DATA" in homepage
     assert "synthetic example records" in homepage
+
+
+def test_pallet_dataset_reports_government_and_liquidation_counts_separately(monkeypatch, tmp_path):
+    _configure_data_dir(monkeypatch, tmp_path)
+    records = [
+        {"auction_id": "GSA-1", "platform": "GSA Auctions", "title": "Government vehicle lot"},
+        {"auction_id": "EBAY-1", "platform": "eBay", "title": "Customer returns liquidation pallet"},
+        {"auction_id": "DL-1", "platform": "DirectLiquidation", "title": "Mixed merchandise pallet"},
+    ]
+    monkeypatch.setattr(surplus_main, "PalletScraper", lambda: StubScraper(records))
+    monkeypatch.setattr(surplus_main, "ITADScraper", lambda: StubScraper([]))
+
+    _, _, status = surplus_main.collect_data(demo=False)
+
+    assert status["datasets"]["pallets"]["record_count"] == 3
+    assert status["datasets"]["pallets"]["record_breakdown"] == {
+        "government_surplus": 1,
+        "liquidation_pallets": 2,
+    }
