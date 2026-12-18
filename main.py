@@ -353,15 +353,15 @@ def collect_data(
         try:
             fresh_pallets = pallet_scraper.scrape()
             fresh_itad = itad_scraper.scrape()
-
-        partner_pallets, partner_itad, partner_feed_status = load_authorized_partner_feeds()
-        fresh_pallets.extend(partner_pallets)
-        fresh_itad = merge_hardware_records(fresh_itad, partner_itad)
         finally:
             # Scrapers also close their own browser after a normal scrape; these
             # calls cover exceptions raised midway through collection.
             pallet_scraper.close()
             itad_scraper.close()
+
+        partner_pallets, partner_itad, partner_feed_status = load_authorized_partner_feeds()
+        fresh_pallets.extend(partner_pallets)
+        fresh_itad = merge_hardware_records(fresh_itad, partner_itad)
 
         has_fresh_data = bool(fresh_pallets or fresh_itad)
         pallets: list[dict[str, Any]] = []
