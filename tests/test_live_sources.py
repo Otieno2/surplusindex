@@ -170,6 +170,7 @@ def test_gsa_listing_without_optional_quantity_keeps_unknowns_unestimated() -> N
 
 
 def test_ebay_browse_results_require_exact_model_and_keep_listing_evidence(monkeypatch) -> None:
+    monkeypatch.setenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", "true")
     monkeypatch.setenv("EBAY_CLIENT_ID", "client")
     monkeypatch.setenv("EBAY_CLIENT_SECRET", "secret")
     monkeypatch.delenv("EBAY_CAMPAIGN_ID", raising=False)
@@ -210,6 +211,7 @@ def test_ebay_browse_results_require_exact_model_and_keep_listing_evidence(monke
 
 
 def test_ebay_campaign_header_uses_returned_affiliate_url(monkeypatch) -> None:
+    monkeypatch.setenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", "true")
     monkeypatch.setenv("EBAY_CLIENT_ID", "client")
     monkeypatch.setenv("EBAY_CLIENT_SECRET", "secret")
     monkeypatch.setenv("EBAY_CAMPAIGN_ID", "1234567890")
@@ -437,6 +439,7 @@ def test_itad_warns_once_when_ebay_credentials_are_missing(monkeypatch, caplog) 
 
 
 def test_servermonkey_catalog_follows_model_page_and_labels_starting_price(monkeypatch) -> None:
+    monkeypatch.setitem(ITADScraper.SOURCES["servermonkey"], "enabled", True)
     monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
     monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
     scraper = ITADScraper(delay_range=(0, 0))
@@ -630,82 +633,37 @@ def test_liquidation_listing_has_no_affiliate_link_without_approved_url(monkeypa
     assert listing["affiliate_url"] is None
 
 
-def test_ebay_browse_api_collects_only_real_liquidation_pallet_listings(monkeypatch) -> None:
-    monkeypatch.setenv("EBAY_CLIENT_ID", "client")
-    monkeypatch.setenv("EBAY_CLIENT_SECRET", "secret")
-    monkeypatch.delenv("EBAY_CAMPAIGN_ID", raising=False)
-    scraper = PalletScraper(delay_range=(0, 0))
-    scraper._throttle = lambda: None
-
-    token_response = Mock()
-    token_response.json.return_value = {"access_token": "token", "expires_in": 7200}
-    token_response.raise_for_status.return_value = None
-
-    search_response = Mock()
-    search_response.headers = {"Date": "Fri, 18 Dec 2026 12:00:00 GMT"}
-    search_response.json.return_value = {
-        "itemSummaries": [
-            {
-                "itemId": "v1|PALLET-123|0",
-                "title": "Customer Returns Liquidation Pallet - 120 Units",
-                "price": {"value": "450.00", "currency": "USD"},
-                "buyingOptions": ["FIXED_PRICE"],
-                "condition": "Used",
-                "itemWebUrl": "https://www.ebay.com/itm/PALLET-123",
-                "itemEndDate": "2026-12-25T12:00:00.000Z",
-            },
-            {
-                "itemId": "v1|PALLET-456|0",
-                "title": "Wholesale Overstock Pallet of Electronics",
-                "currentBidPrice": {"value": "275.00", "currency": "USD"},
-                "price": {"value": "275.00", "currency": "USD"},
-                "buyingOptions": ["AUCTION"],
-                "condition": "Used",
-                "itemWebUrl": "https://www.ebay.com/itm/PALLET-456",
-            },
-            {
-                "itemId": "v1|WOOD-1|0",
-                "title": "Wooden shipping pallet",
-                "price": {"value": "22.00", "currency": "USD"},
-                "buyingOptions": ["FIXED_PRICE"],
-                "itemWebUrl": "https://www.ebay.com/itm/WOOD-1",
-            },
-            {
-                "itemId": "v1|CAD-1|0",
-                "title": "Liquidation pallet of customer returns",
-                "price": {"value": "300.00", "currency": "CAD"},
-                "buyingOptions": ["FIXED_PRICE"],
-                "itemWebUrl": "https://www.ebay.com/itm/CAD-1",
-            },
-        ]
-    }
-    search_response.raise_for_status.return_value = None
-
-    with patch.object(scraper.session, "post", return_value=token_response) as post_mock, patch.object(
-        scraper.session, "get", return_value=search_response
-    ) as get_mock:
-        records = scraper._fetch_ebay_pallets()
-
-    assert post_mock.call_count == 1
-    assert get_mock.call_count == 4
-    assert len(records) == 2
-
-    fixed_price = next(item for item in records if item["auction_id"] == "EBAY-v1-PALLET-123-0")
-    auction = next(item for item in records if item["auction_id"] == "EBAY-v1-PALLET-456-0")
-    assert fixed_price["ask_price"] == 450.0
-    assert fixed_price["current_bid"] is None
-    assert fixed_price["total_msrp"] is None
-    assert fixed_price["number_of_items"] == 120
-    assert fixed_price["condition"] == "Used"
-    assert fixed_price["source_url"] == "https://www.ebay.com/itm/PALLET-123"
-    assert auction["ask_price"] is None
-    assert auction["current_bid"] == 275.0
-    assert auction["price_basis"] == "current_bid"
-
-
-def test_liquidation_com_crawler_is_disabled_without_authorized_feed() -> None:
+def test_blocked_pallet_sources_are_disabled_by_default() -> None:
     assert PalletScraper.SOURCES["liquidation_com"]["enabled"] is False
+    assert PalletScraper.SOURCES["directliquidation"]["enabled"] is False
+    assert ITADScraper.SOURCES["pcliquidations"]["enabled"] is False
+    assert ITADScraper.SOURCES["servermonkey"]["enabled"] is False
 
+
+def test_pallet_scraper_does_not_request_blocked_marketplaces(monkeypatch) -> None:
+    scraper = PalletScraper(delay_range=(0, 0))
+    visited: list[str] = []
+    monkeypatch.setattr(scraper, "fetch_page", lambda url: visited.append(url))
+    monkeypatch.setattr(scraper, "_fetch_gsa", lambda path: [])
+
+    assert scraper.scrape() == []
+    assert visited == []
+
+
+def test_hardware_scraper_does_not_request_disabled_marketplaces(monkeypatch) -> None:
+    monkeypatch.delenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", raising=False)
+    monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
+    monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
+    scraper = ITADScraper(delay_range=(0, 0))
+    visited: list[str] = []
+
+    def unexpected_request(url: str):
+        visited.append(url)
+        raise AssertionError(f"Disabled hardware source was requested: {url}")
+
+    monkeypatch.setattr(scraper, "fetch_page", unexpected_request)
+    assert scraper.scrape() == []
+    assert visited == []
 
 def test_ebay_pallet_collector_requires_github_actions_credentials(monkeypatch) -> None:
     monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
