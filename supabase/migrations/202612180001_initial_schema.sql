@@ -212,6 +212,12 @@ declare
     after_row jsonb;
     target_id uuid;
 begin
+    -- Ignore trusted ingestion jobs; audit records are for signed-in admin actions.
+    if auth.uid() is null then
+        if tg_op = 'DELETE' then return old; end if;
+        return new;
+    end if;
+
     if tg_op = 'INSERT' then
         after_row := to_jsonb(new);
         target_id := (after_row ->> 'id')::uuid;
