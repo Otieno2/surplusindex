@@ -113,7 +113,9 @@ jobs:
         run: |
           git config user.name "SurplusIndex Bot"
           git config user.email "bot@surplusindex.io"
-          find data -maxdepth 1 -type f | grep -E '/[^/]+\\.(csv|json)
+          for file in data/*.csv data/*.json; do
+            [ -f "$file" ] && git add -f -- "$file"
+          done
           if git diff --cached --quiet; then
             echo "No dataset changes to persist."
           else
