@@ -47,11 +47,26 @@
     <span class="inline-flex self-start sm:self-auto text-xs font-semibold rounded-full px-3 py-1 bg-brand-50 text-brand-800 border border-brand-100">{{ total_surplus | number }} collected listings</span>
   </div>
 
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4" aria-label="Government auction status summary">
+    <div class="bg-white rounded-lg border border-surface-200 px-4 py-3">
+      <p class="text-xs uppercase tracking-wide text-surface-500">Active auctions</p>
+      <p class="text-2xl font-bold text-surface-900 data-cell mt-1">{{ active_surplus_count | number }}</p>
+    </div>
+    <div class="bg-white rounded-lg border border-surface-200 px-4 py-3">
+      <p class="text-xs uppercase tracking-wide text-surface-500">Preview lots</p>
+      <p class="text-2xl font-bold text-surface-900 data-cell mt-1">{{ preview_surplus_count | number }}</p>
+    </div>
+    <div class="bg-white rounded-lg border border-surface-200 px-4 py-3">
+      <p class="text-xs uppercase tracking-wide text-surface-500">Active lots closing within 7 days</p>
+      <p class="text-2xl font-bold text-surface-900 data-cell mt-1">{{ closing_soon_surplus_count | number }}</p>
+    </div>
+  </div>
+
   <div class="bg-white rounded-xl border border-surface-200 overflow-hidden">
     <div class="px-5 py-4 border-b border-surface-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
       <div>
         <h3 class="font-semibold text-surface-900">Latest government auction listings</h3>
-        <p class="text-xs text-surface-500 mt-1">Top 10 collected records, sorted by current bid where available.</p>
+        <p class="text-xs text-surface-500 mt-1">Top 10 records by published current bid. Use the full browser to search by asset, agency, location and auction status.</p>
       </div>
       <a href="{{ base_url }}/category/surplus-government-surplus.html" class="text-sm font-semibold text-brand-700 hover:text-brand-800">View all listings <span aria-hidden="true">→</span></a>
     </div>
