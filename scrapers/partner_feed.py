@@ -312,7 +312,6 @@ def _load_hardware_rows(path: Path) -> tuple[list[dict[str, Any]], dict[str, int
                     "max_price": round(max(group_prices), 2),
                 }
             )
-        first = observations[0]
         model = next(
             str(row.get("model") or "").strip()
             for row in rows
