@@ -86,9 +86,6 @@ jobs:
         id: scrape
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
-          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
-          EBAY_CAMPAIGN_ID: ${{ secrets.EBAY_CAMPAIGN_ID }}
           LIQUIDATION_AFFILIATE_URL: ${{ secrets.LIQUIDATION_AFFILIATE_URL }}
         run: |
           if [ "${{ github.event.inputs.use_demo_data }}" = "true" ]; then
