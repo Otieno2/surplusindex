@@ -20,6 +20,58 @@
 </div>
 
 <!-- Category Stats -->
+{% if is_government_surplus %}
+<div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+  <div class="bg-white rounded-xl border border-surface-200 p-4">
+    <p class="text-xs font-medium text-surface-500 uppercase">Government lots</p>
+    <p class="text-2xl font-bold text-surface-900 data-cell mt-1">{{ total_listings | number }}</p>
+  </div>
+  <div class="bg-white rounded-xl border border-surface-200 p-4">
+    <p class="text-xs font-medium text-surface-500 uppercase">Active</p>
+    <p class="text-2xl font-bold text-surface-900 data-cell mt-1">{{ active_listing_count | number }}</p>
+  </div>
+  <div class="bg-white rounded-xl border border-surface-200 p-4">
+    <p class="text-xs font-medium text-surface-500 uppercase">Preview</p>
+    <p class="text-2xl font-bold text-surface-900 data-cell mt-1">{{ preview_listing_count | number }}</p>
+  </div>
+  <div class="bg-white rounded-xl border border-surface-200 p-4">
+    <p class="text-xs font-medium text-surface-500 uppercase">Active lots closing within 7 days</p>
+    <p class="text-2xl font-bold text-surface-900 data-cell mt-1">{{ closing_soon_count | number }}</p>
+  </div>
+</div>
+
+<div class="bg-white rounded-xl border border-surface-200 p-4 mb-8">
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+    <div>
+      <label for="auction-search-filter" class="block text-xs font-semibold text-surface-600 mb-1">Search listings</label>
+      <input id="auction-search-filter" type="search" placeholder="Asset, agency or location"
+        class="w-full rounded-lg border border-surface-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+    </div>
+    <div>
+      <label for="auction-status-filter" class="block text-xs font-semibold text-surface-600 mb-1">Auction status</label>
+      <select id="auction-status-filter" class="w-full rounded-lg border border-surface-300 px-3 py-2 text-sm bg-white">
+        <option value="all">All statuses</option>
+        {% for status in auction_statuses %}
+        <option value="{{ status | lower }}">{{ status }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="auction-state-filter" class="block text-xs font-semibold text-surface-600 mb-1">State</label>
+      <select id="auction-state-filter" class="w-full rounded-lg border border-surface-300 px-3 py-2 text-sm bg-white">
+        <option value="all">All states</option>
+        {% for state in auction_states %}
+        <option value="{{ state }}">{{ state }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="flex flex-wrap items-center justify-between gap-3 mt-3">
+    <p id="auction-filter-count" class="text-xs text-surface-500" aria-live="polite">Showing {{ total_listings }} of {{ total_listings }} listings</p>
+    <button id="auction-filter-reset" type="button" class="text-xs font-semibold text-brand-700 hover:text-brand-800">Clear filters</button>
+  </div>
+</div>
+{% else %}
 <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
   <div class="bg-white rounded-xl border border-surface-200 p-4">
     <p class="text-xs font-medium text-surface-500 uppercase">Auction Listings</p>
@@ -45,6 +97,7 @@
   </div>
   {% endif %}
 </div>
+{% endif %}
 
 <!-- Price chart only when observed retail values exist -->
 {% if price_metrics_available %}
@@ -65,10 +118,16 @@
     <h2 class="font-bold text-surface-900">All {{ category_heading | default(category | replace('-', ' ') | title) }} Listings</h2>
   </div>
   <div class="overflow-x-auto">
-    <table class="w-full text-sm sortable">
+    <table id="auction-listings-table" class="w-full text-sm sortable">
       <thead class="bg-surface-50 text-xs uppercase text-surface-500">
         <tr>
           <th class="px-4 py-3 text-left" data-sort="text">Title</th>
+          {% if is_government_surplus %}
+          <th class="px-4 py-3 text-left" data-sort="text">Status</th>
+          <th class="px-4 py-3 text-left" data-sort="text">Auction closes</th>
+          <th class="px-4 py-3 text-left" data-sort="text">Pickup location</th>
+          <th class="px-4 py-3 text-right" data-sort="number">High bid</th>
+          {% else %}
           <th class="px-4 py-3 text-left" data-sort="text">Platform</th>
           {% if price_metrics_available %}
           <th class="px-4 py-3 text-right" data-sort="number">Observed MSRP</th>
@@ -80,10 +139,28 @@
           {% endif %}
           <th class="px-4 py-3 text-right" data-sort="number">Items</th>
           <th class="px-4 py-3 text-left" data-sort="text">Condition</th>
+          {% endif %}
         </tr>
       </thead>
       <tbody class="divide-y divide-surface-100">
         {% for listing in listings %}
+        {% if is_government_surplus %}
+        <tr class="hover:bg-surface-50 transition" data-auction-row
+            data-search="{{ [listing.title, listing.agency_name, listing.bureau_name, listing.location_city, listing.location_state, listing.property_city, listing.property_state] | select | join(' ') }}"
+            data-status="{{ listing.auction_status | default('unknown', true) | lower }}"
+            data-state="{{ (listing.location_state or listing.property_state or '') | upper }}">
+          <td class="px-4 py-3">
+            <a href="{{ base_url }}/pallets/{{ listing.auction_id | slugify }}.html" class="text-brand-600 hover:underline font-medium block max-w-[300px]" title="{{ listing.title }}">
+              {{ listing.title[:70] }}{% if listing.title|length > 70 %}...{% endif %}
+            </a>
+            <a href="{{ listing.source_url }}" target="_blank" rel="noopener noreferrer" class="text-xs text-surface-400 hover:text-brand-700">Original GSA listing</a>
+          </td>
+          <td class="px-4 py-3 text-xs text-surface-600">{{ listing.auction_status | default("Not reported", true) }}</td>
+          <td class="px-4 py-3 text-xs text-surface-600 whitespace-nowrap">{{ listing.end_time or "Not reported" }}</td>
+          <td class="px-4 py-3 text-xs text-surface-600">{{ [listing.location_city or listing.property_city, listing.location_state or listing.property_state] | select | join(", ") or "Not reported" }}</td>
+          <td class="px-4 py-3 text-right data-cell">{% if listing.current_bid is not none %}&#36;{{ "%.2f" | format(listing.current_bid) }}{% else %}Not reported{% endif %}</td>
+        </tr>
+        {% else %}
         <tr class="hover:bg-surface-50 transition">
           <td class="px-4 py-3">
             <a href="{{ base_url }}/pallets/{{ listing.auction_id | slugify }}.html" class="text-brand-600 hover:underline font-medium truncate block max-w-[250px]" title="{{ listing.title }}">
@@ -104,8 +181,9 @@
             {% if listing.condition %}<span class="bg-amber-50 text-amber-700 px-2 py-0.5 rounded-full">{{ listing.condition }}</span>{% endif %}
           </td>
         </tr>
+        {% endif %}
         {% endfor %}
-        {% if not listings %}<tr><td colspan="8" class="px-4 py-8 text-center text-surface-500">No verified listings in this category yet. Check back after the next successful collection.</td></tr>{% endif %}
+        {% if not listings %}<tr><td colspan="{% if is_government_surplus %}5{% else %}8{% endif %}" class="px-4 py-8 text-center text-surface-500">No verified listings in this category yet. Check back after the next successful collection.</td></tr>{% endif %}
       </tbody>
     </table>
   </div>
@@ -113,6 +191,44 @@
 {% endblock %}
 
 {% block scripts %}
+{% if is_government_surplus %}
+<script>
+(() => {
+  const rows = Array.from(document.querySelectorAll("[data-auction-row]"));
+  const search = document.getElementById("auction-search-filter");
+  const status = document.getElementById("auction-status-filter");
+  const state = document.getElementById("auction-state-filter");
+  const count = document.getElementById("auction-filter-count");
+  const reset = document.getElementById("auction-filter-reset");
+  if (!rows.length || !search || !status || !state || !count || !reset) return;
+
+  const applyFilters = () => {
+    const term = search.value.trim().toLowerCase();
+    let visible = 0;
+    rows.forEach(row => {
+      const matchesTerm = !term || (row.dataset.search || row.textContent).toLowerCase().includes(term);
+      const matchesStatus = status.value === "all" || (row.dataset.status || "") === status.value;
+      const matchesState = state.value === "all" || (row.dataset.state || "") === state.value;
+      const matches = matchesTerm && matchesStatus && matchesState;
+      row.hidden = !matches;
+      if (matches) visible += 1;
+    });
+    count.textContent = `Showing ${visible.toLocaleString()} of ${rows.length.toLocaleString()} listings`;
+  };
+
+  search.addEventListener("input", applyFilters);
+  status.addEventListener("change", applyFilters);
+  state.addEventListener("change", applyFilters);
+  reset.addEventListener("click", () => {
+    search.value = "";
+    status.value = "all";
+    state.value = "all";
+    applyFilters();
+  });
+  applyFilters();
+})();
+</script>
+{% endif %}
 {% if price_metrics_available %}
 <script>
 const spreads = [{% for l in listings %}{{ l.spread or 0 }}{% if not loop.last %},{% endif %}{% endfor %}];

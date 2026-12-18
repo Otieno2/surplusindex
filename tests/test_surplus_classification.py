@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -11,7 +12,14 @@ def test_gsa_surplus_classifier_uses_specific_asset_types() -> None:
         ("MISC AIRCRAFT PARTS", "aircraft"),
         ("Philips IntelliVue MX40 Wearable Patient Monitor", "medical-equipment"),
         ("2021 Chevrolet Silverado", "vehicles"),
-        ("Bobcat Skid Steer Loaders", "machinery"),
+        ("Bobcat Skid Steer Loaders", "industrial-machinery"),
+        ("CPAP Machines", "medical-equipment"),
+        ("VERATHON BLADDER SCANNERS", "medical-equipment"),
+        ("Rooftop Air Conditioner", "appliances-hvac"),
+        ("Laboratory Microscope", "laboratory-equipment"),
+        ("Knee Milling Machine", "industrial-machinery"),
+        ("HP Toner Cartridges", "office-equipment"),
+        ("Exercise Equipment", "exercise-equipment"),
     ]
     for title, expected in cases:
         assert classify_surplus_asset({"platform": "GSA Auctions", "title": title}) == expected
@@ -34,6 +42,10 @@ def test_gsa_records_render_under_government_surplus_not_pallets(tmp_path: Path)
         "num_bids": None,
         "source_url": "https://www.gsaauctions.gov/auctions/preview/test",
         "lot_description": "Government vehicle auction lot.",
+        "auction_status": "active",
+        "end_time": (date.today() + timedelta(days=3)).isoformat(),
+        "location_city": "Dallas",
+        "location_state": "TX",
         "reserve_amount": None,
         "bid_increment": None,
         "sale_bidders_count": None,
@@ -50,6 +62,9 @@ def test_gsa_records_render_under_government_surplus_not_pallets(tmp_path: Path)
     assert home.find(id="government-surplus") is not None
     assert home.find(id="liquidation-pallets") is not None
     assert home.find(id="hardware-index") is not None
+    assert "Active auctions" in home_text
+    assert "Preview lots" in home_text
+    assert "Active lots closing within 7 days" in home_text
     assert (tmp_path / "category" / "surplus-vehicles.html").exists()
     assert (tmp_path / "category" / "surplus-government-surplus.html").exists()
 
@@ -59,3 +74,14 @@ def test_gsa_records_render_under_government_surplus_not_pallets(tmp_path: Path)
     )
     assert "/category/surplus-vehicles.html" in str(detail)
     assert "Vehicles" in detail.get_text(" ", strip=True)
+
+    category_page = BeautifulSoup(
+        (tmp_path / "category" / "surplus-government-surplus.html").read_text(encoding="utf-8"),
+        "lxml",
+    )
+    assert category_page.find(id="auction-search-filter") is not None
+    assert category_page.find(id="auction-status-filter") is not None
+    assert category_page.find(id="auction-state-filter") is not None
+    assert "Dallas" in category_page.get_text(" ", strip=True)
+    assert "TX" in category_page.get_text(" ", strip=True)
+    assert "Original GSA listing" in category_page.get_text(" ", strip=True)

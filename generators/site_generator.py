@@ -11,7 +11,7 @@ Each page is unique enough to pass cosine similarity < 40%.
 import json
 import logging
 import shutil
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -27,23 +27,109 @@ logger = logging.getLogger(__name__)
 
 
 def classify_surplus_asset(record: dict[str, Any]) -> str:
-    """Classify a government-surplus lot by title and published description."""
+    """Classify a government-surplus lot using conservative title/description rules.
+
+    Labels are browse aids, not verified asset-condition assessments. Specific
+    categories are checked before broad ones to avoid treating medical or
+    laboratory equipment as generic electronics.
+    """
     text = " ".join(
         str(record.get(key) or "")
         for key in ("title", "lot_description", "category")
     ).casefold()
     rules = (
-        ("aircraft", ("aircraft", "helicopter", "blackhawk", "airplane", "aviation")),
-        ("vehicles", ("vehicle", "automobile", "car ", "truck", "suv", "sedan", "chevrolet", "nissan", "ford ", "gmc ", "jeep ", "pickup")),
-        ("medical-equipment", ("medical", "patient monitor", "intellivue", "philips", "hospital", "clinical", "surgical", "diagnostic")),
-        ("machinery", ("skid steer", "bobcat", "forklift", "tractor", "loader", "excavator", "industrial machine", "mower")),
-        ("electronics", ("computer", "laptop", "desktop", "server", "network", "printer", "tablet", "electronics", "monitor")),
-        ("furniture", ("desk", "chair", "table", "cabinet", "sofa", "furniture")),
+        ("aircraft", ("aircraft", "helicopter", "blackhawk", "airplane", "aviation", "cessna")),
+        ("vehicles", (
+            "vehicle", "automobile", "car ", "truck", "suv", "sedan", "chevrolet",
+            "nissan", "ford ", "gmc ", "jeep ", "pickup", "bus", "trailer", "boat",
+            "van", "tug technologies", "harlan", "e-150", "e450", "econoline",
+            "international 4300", "international 4700", "toro workman",
+        )),
+        ("medical-equipment", (
+            "medical", "patient monitor", "intellivue", "philips", "hospital",
+            "clinical", "surgical", "diagnostic", "cpap", "bipap", "ventilator",
+            "airway", "aspirator", "bladder scan", "bladderscan", "defibrillator",
+            "breathalyzer", "venaflow", "dialysis", "endoscope", "transcranial",
+            "exam table", "pressureguard", "enteral feeding", "hyfrecator",
+            "nidek", "castvac", "a-smart cart", "verathon", "training aed",
+        )),
+        ("laboratory-equipment", (
+            "laboratory", "lab ", "microscope", "centrifuge", "spectrometer",
+            "water bath", "survey meter", "oscilloscope", "tektronix",
+        )),
+        ("industrial-machinery", (
+            "skid steer", "bobcat", "forklift", "hyster", "tractor", "loader",
+            "excavator", "industrial machine", "mower", "milling machine", "lathe",
+            "packaging machine", "metal band saw", "tree puller", "land plane",
+            "woodworking", "crosswind", "volvo dd22", "shaker", "packager",
+            "dispenser", "saw",
+        )),
+        ("appliances-hvac", (
+            "air conditioner", "hvac", "rooftop air", "commercial oven",
+            "air purification", "air purifier", "refrigerator", "freezer",
+            "microwave", "washer", "dryer", "water heater",
+        )),
+        ("exercise-equipment", (
+            "exercise equipment", "fitness", "treadmill", "gym equipment",
+            "cross over machine",
+        )),
+        ("furniture", (
+            "desk", "chair", "table", "cabinet", "sofa", "furniture",
+            "hutch", "storage cart",
+        )),
+        ("office-equipment", (
+            "office equipment", "fax", "toner", "ink", "cartridge", "copier",
+            "xerox", "paper tray", "printer", "shredder", "fuser",
+        )),
+        ("electronics", (
+            "computer", "laptop", "desktop", "server", "network", "tablet",
+            "electronics", "monitor", "elitebook", "thinkpad", "camera",
+            "projector", "keyboard", "cassette deck", "disc reproducer",
+            "audio", "video", "processor",
+        )),
     )
     for asset_type, keywords in rules:
         if any(keyword in text for keyword in keywords):
             return asset_type
     return "other-surplus"
+
+
+def _normalise_gsa_status(value: Any) -> str | None:
+    """Return consistent display labels for GSA auction status values."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    return {"active": "Active", "preview": "Preview", "scheduled": "Scheduled"}.get(
+        text.casefold(), text
+    )
+
+
+def _gsa_end_date(record: dict[str, Any]) -> date | None:
+    """Parse the date-only GSA auction end field without inventing a time."""
+    value = str(record.get("end_time") or "").strip()
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
+def _is_active_closing_within_days(
+    record: dict[str, Any],
+    *,
+    today: date | None = None,
+    days: int = 7,
+) -> bool:
+    """Whether an active GSA lot's published end date falls within the next N days."""
+    if str(record.get("auction_status") or "").strip().casefold() != "active":
+        return False
+    end_date = _gsa_end_date(record)
+    reference_date = today or datetime.now(timezone.utc).date()
+    return bool(
+        end_date
+        and reference_date <= end_date <= reference_date + timedelta(days=max(0, days))
+    )
 
 
 class SiteGenerator:
@@ -100,6 +186,7 @@ class SiteGenerator:
         for item in pallet_data:
             if str(item.get("platform") or "").casefold() == "gsa auctions":
                 item["asset_type"] = classify_surplus_asset(item)
+                item["auction_status"] = _normalise_gsa_status(item.get("auction_status"))
 
         self._prepare_output_dir()
 
@@ -164,6 +251,19 @@ class SiteGenerator:
             item for item in pallet_data
             if str(item.get("platform") or "").casefold() != "gsa auctions"
         ]
+        today_utc = datetime.now(timezone.utc).date()
+        active_surplus_count = sum(
+            str(item.get("auction_status") or "").strip().casefold() == "active"
+            for item in surplus_listings
+        )
+        preview_surplus_count = sum(
+            str(item.get("auction_status") or "").strip().casefold() == "preview"
+            for item in surplus_listings
+        )
+        closing_soon_surplus_count = sum(
+            _is_active_closing_within_days(item, today=today_utc)
+            for item in surplus_listings
+        )
         priced_pallets = [
             item for item in liquidation_listings
             if item.get("total_msrp") is not None
@@ -230,6 +330,9 @@ class SiteGenerator:
             hardware_categories=hardware_categories,
             total_auctions=len(pallet_data),
             total_surplus=len(surplus_listings),
+            active_surplus_count=active_surplus_count,
+            preview_surplus_count=preview_surplus_count,
+            closing_soon_surplus_count=closing_soon_surplus_count,
             total_hardware=len(itad_data),
             total_msrp=total_msrp,
             total_bid_value=total_bid_value,
@@ -384,14 +487,26 @@ class SiteGenerator:
                 and item.get("spread") is not None
             ]
             has_prices = bool(priced_items)
-            items_sorted = sorted(
-                items,
-                key=lambda item: (
-                    float(item.get("spread") or 0)
-                    if has_prices else float(item.get("current_bid") or 0)
-                ),
-                reverse=True,
-            )
+            is_government_surplus = collection_label == "Government Surplus"
+            if is_government_surplus:
+                # Put active lots with the earliest published end date first.
+                items_sorted = sorted(
+                    items,
+                    key=lambda item: (
+                        str(item.get("auction_status") or "").strip().casefold() != "active",
+                        _gsa_end_date(item) or date.max,
+                        -float(item.get("current_bid") or 0),
+                    ),
+                )
+            else:
+                items_sorted = sorted(
+                    items,
+                    key=lambda item: (
+                        float(item.get("spread") or 0)
+                        if has_prices else float(item.get("current_bid") or 0)
+                    ),
+                    reverse=True,
+                )
             avg_spread = (
                 sum(float(item["spread"]) for item in priced_items) / len(priced_items)
                 if priced_items else None
@@ -400,12 +515,41 @@ class SiteGenerator:
                 sum(float(item["total_msrp"]) for item in priced_items)
                 if priced_items else None
             )
+            today_utc = datetime.now(timezone.utc).date()
+            auction_statuses = sorted({
+                _normalise_gsa_status(item.get("auction_status"))
+                for item in items
+                if _normalise_gsa_status(item.get("auction_status"))
+            }) if is_government_surplus else []
+            auction_states = sorted({
+                str(item.get("location_state") or item.get("property_state") or "").strip().upper()
+                for item in items
+                if str(item.get("location_state") or item.get("property_state") or "").strip()
+            }) if is_government_surplus else []
+            active_listing_count = sum(
+                str(item.get("auction_status") or "").strip().casefold() == "active"
+                for item in items
+            ) if is_government_surplus else 0
+            preview_listing_count = sum(
+                str(item.get("auction_status") or "").strip().casefold() == "preview"
+                for item in items
+            ) if is_government_surplus else 0
+            closing_soon_count = sum(
+                _is_active_closing_within_days(item, today=today_utc)
+                for item in items
+            ) if is_government_surplus else 0
             html = index_template.render(
                 category=category,
                 category_heading=category_heading or category.replace("-", " ").title(),
                 collection_label=collection_label,
                 listings=items_sorted,
                 total_listings=len(items),
+                is_government_surplus=is_government_surplus,
+                auction_statuses=auction_statuses,
+                auction_states=auction_states,
+                active_listing_count=active_listing_count,
+                preview_listing_count=preview_listing_count,
+                closing_soon_count=closing_soon_count,
                 avg_spread=avg_spread,
                 total_value=total_value,
                 price_metrics_available=has_prices,
