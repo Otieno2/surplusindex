@@ -1,0 +1,36 @@
+name: Admin Dashboard Build
+
+on:
+  pull_request:
+    paths:
+      - "admin/**"
+      - ".github/workflows/admin-build.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "admin/**"
+      - ".github/workflows/admin-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-admin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: admin/package.json
+      - name: Install dependencies
+        run: npm install
+      - name: Build admin dashboard
+        run: npm run build

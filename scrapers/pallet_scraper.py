@@ -373,6 +373,13 @@ class PalletScraper(BaseScraper):
         hours_remaining = self._estimate_hours_remaining(end_time)
         link = card.select_one("a[href]")
         source_url = urljoin(base_url, str(link["href"])) if link and link.get("href") else base_url
+        # Only use a publisher-generated tracking destination supplied after
+        # Liquidation.com/CJ approval. Never manufacture affiliate URLs.
+        affiliate_url = (
+            os.getenv("LIQUIDATION_AFFILIATE_URL", "").strip()
+            if platform.casefold() == "liquidation.com"
+            else ""
+        )
 
         return {
             "auction_id": str(auction_id),
@@ -390,6 +397,8 @@ class PalletScraper(BaseScraper):
             "end_time": end_time,
             "scraped_at": datetime.now(timezone.utc).isoformat(),
             "source_url": source_url,
+            "affiliate_url": affiliate_url or None,
+            "affiliate_tracked": bool(affiliate_url),
         }
 
     def _extract_price(self, card: Tag, keywords: list[str]) -> float | None:
