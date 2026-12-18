@@ -428,6 +428,7 @@ def test_pcliquidations_uses_public_catalogue_and_caches_page(monkeypatch) -> No
 
 
 def test_itad_warns_once_when_ebay_credentials_are_missing(monkeypatch, caplog) -> None:
+    monkeypatch.delenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", raising=False)
     monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
     monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
     scraper = ITADScraper(delay_range=(0, 0))
@@ -436,6 +437,20 @@ def test_itad_warns_once_when_ebay_credentials_are_missing(monkeypatch, caplog) 
     assert scraper._search_ebay_listings("Dell PowerEdge R640") == []
     assert caplog.text.count("eBay Browse API is disabled") == 1
 
+
+
+
+def test_ebay_price_index_api_requires_explicit_use_approval(monkeypatch, caplog) -> None:
+    monkeypatch.setenv("EBAY_CLIENT_ID", "client")
+    monkeypatch.setenv("EBAY_CLIENT_SECRET", "secret")
+    monkeypatch.delenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", raising=False)
+    scraper = ITADScraper(delay_range=(0, 0))
+
+    with patch.object(scraper.session, "post") as post_mock:
+        assert scraper._search_ebay_listings("Dell PowerEdge R740") == []
+
+    post_mock.assert_not_called()
+    assert "disabled pending written approval" in caplog.text
 
 
 def test_servermonkey_catalog_follows_model_page_and_labels_starting_price(monkeypatch) -> None:
