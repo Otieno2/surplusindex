@@ -109,11 +109,11 @@
 <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
   <div class="bg-white rounded-xl border border-surface-200 p-5">
     <h3 class="font-bold text-surface-900 mb-4">{{ category_chart_title }}</h3>
-    <canvas id="surplusCategoryChart" height="200"></canvas>
+    {% if category_chart_data %}<canvas id="surplusCategoryChart" height="200"></canvas>{% else %}<p class="text-sm text-surface-500">No categorized auction records are available yet.</p>{% endif %}
   </div>
   <div class="bg-white rounded-xl border border-surface-200 p-5">
     <h3 class="font-bold text-surface-900 mb-4">Hardware Index by Type</h3>
-    <canvas id="hardwareCategoryChart" height="200"></canvas>
+    {% if hardware_categories %}<canvas id="hardwareCategoryChart" height="200"></canvas>{% else %}<p class="text-sm text-surface-500">No verified hardware price observations have been collected yet.</p>{% endif %}
   </div>
 </div>
 
@@ -172,7 +172,7 @@ new Chart(categoryCtx, {
   data: {
     labels: [{% for cat in category_chart_data %}'{{ cat | replace("-", " ") | title }}'{% if not loop.last %}, {% endif %}{% endfor %}],
     datasets: [{
-      data: [{% for cat, count in pallet_categories.items() %}{{ count }}{% if not loop.last %}, {% endif %}{% endfor %}],
+      data: [{% for cat, count in category_chart_data.items() %}{{ count }}{% if not loop.last %}, {% endif %}{% endfor %}],
       backgroundColor: ['#22c55e', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4'],
       borderWidth: 0
     }]
