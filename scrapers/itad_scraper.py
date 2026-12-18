@@ -3,13 +3,13 @@
 import logging
 import os
 import re
+import time
 from datetime import datetime, timezone
 from statistics import median
-from urllib.parse import urljoin
 from typing import Any
+from urllib.parse import urljoin
 
 import requests
-import time
 from bs4 import BeautifulSoup, Tag
 
 from scrapers.base_scraper import BaseScraper
