@@ -1,0 +1,53 @@
+from pathlib import Path
+
+from bs4 import BeautifulSoup
+
+from generators.site_generator import SiteGenerator, classify_surplus_asset
+
+
+def test_gsa_surplus_classifier_uses_specific_asset_types() -> None:
+    cases = [
+        ("Sikorsky UH-60A Blackhawk, SN: 80-23465", "aircraft"),
+        ("MISC AIRCRAFT PARTS", "aircraft"),
+        ("Philips IntelliVue MX40 Wearable Patient Monitor", "medical-equipment"),
+        ("2021 Chevrolet Silverado", "vehicles"),
+        ("Bobcat Skid Steer Loaders", "machinery"),
+    ]
+    for title, expected in cases:
+        assert classify_surplus_asset({"platform": "GSA Auctions", "title": title}) == expected
+
+
+def test_gsa_records_render_under_government_surplus_not_pallets(tmp_path: Path) -> None:
+    listing = {
+        "auction_id": "GSA-TEST-1",
+        "title": "2021 Chevrolet Silverado",
+        "platform": "GSA Auctions",
+        "category": "government-surplus",
+        "total_msrp": None,
+        "current_bid": 1000.0,
+        "spread": None,
+        "spread_pct": None,
+        "number_of_items": None,
+        "cost_per_unit": None,
+        "condition": None,
+        "hours_remaining": 0,
+        "num_bids": None,
+        "source_url": "https://www.gsaauctions.gov/auctions/preview/test",
+        "lot_description": "Government vehicle auction lot.",
+    }
+    SiteGenerator(output_dir=str(tmp_path)).generate([listing], [])
+
+    home = BeautifulSoup((tmp_path / "index.html").read_text(encoding="utf-8"), "lxml")
+    home_text = home.get_text(" ", strip=True)
+    assert "Government Surplus Auctions" in home_text
+    assert "Collected Listings" in home_text
+    assert "Pallet Auction Listings" not in home_text
+    assert (tmp_path / "category" / "surplus-vehicles.html").exists()
+    assert (tmp_path / "category" / "surplus-government-surplus.html").exists()
+
+    detail = BeautifulSoup(
+        (tmp_path / "pallets" / "gsa-test-1.html").read_text(encoding="utf-8"),
+        "lxml",
+    )
+    assert "/category/surplus-vehicles.html" in str(detail)
+    assert "Vehicles" in detail.get_text(" ", strip=True)
