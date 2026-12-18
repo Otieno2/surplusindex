@@ -227,6 +227,41 @@ def test_gsa_listing_page_uses_source_details_and_omits_unpublished_pricing(tmp_
     assert "/api/gsa-auction-history.json" in detail
 
 
+def test_live_collection_writes_gsa_history_and_status(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(main_module, "DATA_DIR", tmp_path)
+    gsa_listing = {
+        "auction_id": "GSA-TEST-77",
+        "platform": "GSA Auctions",
+        "title": "Government test asset",
+        "source_url": "https://www.gsaauctions.gov/auctions/preview/77",
+        "scraped_at": "2026-12-18T10:00:00+00:00",
+        "auction_status": "Active",
+        "current_bid": 90.0,
+        "end_time": "2026-12-22",
+        "reserve_amount": None,
+        "bid_increment": 5.0,
+    }
+    monkeypatch.setattr(main_module.PalletScraper, "scrape", lambda self: [gsa_listing])
+    monkeypatch.setattr(main_module.PalletScraper, "close", lambda self: None)
+    monkeypatch.setattr(main_module.ITADScraper, "scrape", lambda self: [])
+    monkeypatch.setattr(main_module.ITADScraper, "close", lambda self: None)
+    monkeypatch.setattr(
+        main_module,
+        "load_authorized_partner_feeds",
+        lambda: ([], [], {"warnings": []}),
+    )
+
+    pallets, hardware, status = main_module.collect_data(demo=False)
+
+    archive = json.loads((tmp_path / "gsa_auction_history.json").read_text(encoding="utf-8"))
+    assert len(pallets) == 1
+    assert hardware == []
+    assert archive["auctions"][0]["auction_id"] == "GSA-TEST-77"
+    assert archive["auctions"][0]["observations"][0]["current_bid"] == 90.0
+    assert status["gsa_auction_history"]["tracked_auctions"] == 1
+    assert status["gsa_auction_history"]["new_observations"] == 1
+
+
 def test_similarity_sampling_is_deterministic(tmp_path: Path) -> None:
     for i in range(5):
         (tmp_path / f"{i}.html").write_text(f"<main>Unique page content {i} with enough words to inspect.</main>")
