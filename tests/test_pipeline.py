@@ -331,3 +331,40 @@ def test_similarity_report_keeps_all_violations_not_only_first_twenty(tmp_path: 
 
     assert report["total_violations"] == len(report["violations"])
     assert report["total_violations"] > 20
+
+
+def test_ebay_pallet_asking_price_is_not_rendered_as_a_current_bid(tmp_path: Path) -> None:
+    listing = {
+        "auction_id": "EBAY-PALLET-123",
+        "title": "Customer Returns Liquidation Pallet - 120 Units",
+        "category": "general-merchandise",
+        "platform": "eBay",
+        "total_msrp": None,
+        "ask_price": 450.0,
+        "current_bid": None,
+        "price_currency": "USD",
+        "price_basis": "listing_asking_price",
+        "spread": None,
+        "spread_pct": None,
+        "number_of_items": 120,
+        "condition": "Used",
+        "hours_remaining": 0,
+        "num_bids": None,
+        "source_url": "https://www.ebay.com/itm/PALLET-123",
+    }
+    SiteGenerator(output_dir=str(tmp_path)).generate([listing], [])
+
+    homepage = BeautifulSoup(
+        (tmp_path / "index.html").read_text(encoding="utf-8"),
+        "lxml",
+    )
+    assert "Ask: $450.00" in homepage.get_text(" ", strip=True)
+
+    detail = BeautifulSoup(
+        (tmp_path / "pallets" / "ebay-pallet-123.html").read_text(encoding="utf-8"),
+        "lxml",
+    )
+    detail_text = detail.get_text(" ", strip=True)
+    assert "Asking Price" in detail_text
+    assert "$450.00" in detail_text
+    assert "Not reported" not in detail_text
