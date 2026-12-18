@@ -85,6 +85,7 @@
           <td class="px-4 py-3 text-right data-cell">{{ h.price_sources }}</td>
         </tr>
         {% endfor %}
+        {% if not hardware_items %}<tr><td colspan="7" class="px-4 py-8 text-center text-surface-500">No verified hardware price observations in this category yet.</td></tr>{% endif %}
       </tbody>
     </table>
   </div>
