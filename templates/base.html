@@ -13,11 +13,11 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="SurplusIndex">
   <meta property="og:url" content="{{ base_url }}/{{ canonical_path | trim }}">
-  <meta property="og:title" content="{% block og_title %}SurplusIndex | Government Surplus Auction Data{% endblock %}">
-  <meta property="og:description" content="{% block og_desc %}Explore source-linked government surplus auction listings, published bid information, and auction history.{% endblock %}">
+  <meta property="og:title" content="{% block og_title %}{{ self.title() | striptags | trim }} | SurplusIndex{% endblock %}">
+  <meta property="og:description" content="{% block og_desc %}{{ self.meta_desc() | striptags | trim }}{% endblock %}">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="{% block twitter_title %}SurplusIndex | Government Surplus Auction Data{% endblock %}">
-  <meta name="twitter:description" content="{% block twitter_desc %}Explore source-linked government surplus auction listings, published bid information, and auction history.{% endblock %}">
+  <meta name="twitter:title" content="{% block twitter_title %}{{ self.title() | striptags | trim }} | SurplusIndex{% endblock %}">
+  <meta name="twitter:description" content="{% block twitter_desc %}{{ self.meta_desc() | striptags | trim }}{% endblock %}">
 
   {% if base_url %}
   <script type="application/ld+json">
