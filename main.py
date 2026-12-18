@@ -423,6 +423,14 @@ def collect_data(
                     _write_dataset(name, [])
 
             if name == "pallets":
+                government_surplus_count = sum(
+                    1 for item in records
+                    if str(item.get("platform") or "").casefold() == "gsa auctions"
+                )
+                dataset_status[name]["record_breakdown"] = {
+                    "government_surplus": government_surplus_count,
+                    "liquidation_pallets": len(records) - government_surplus_count,
+                }
                 pallets = records
             else:
                 itad = records
