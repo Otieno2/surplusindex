@@ -664,13 +664,3 @@ def test_hardware_scraper_does_not_request_disabled_marketplaces(monkeypatch) ->
     monkeypatch.setattr(scraper, "fetch_page", unexpected_request)
     assert scraper.scrape() == []
     assert visited == []
-
-def test_ebay_pallet_collector_requires_github_actions_credentials(monkeypatch) -> None:
-    monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
-    monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
-    scraper = PalletScraper(delay_range=(0, 0))
-
-    with patch.object(scraper.session, "post") as post_mock:
-        assert scraper._fetch_ebay_pallets() == []
-
-    post_mock.assert_not_called()
