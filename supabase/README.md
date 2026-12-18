@@ -4,7 +4,7 @@
 2. Open SQL Editor and run the migration in `migrations/202612180001_initial_schema.sql`.
 3. Add source rows for the marketplaces the scraper currently supports.
 4. Create your owner account in Authentication, disable public sign-ups, and add that account to `public.admin_users` using the SQL in `../admin/README.md`.
-5. Keep the project URL and public anon/publishable key in frontend environment variables. Keep the service-role/secret key only in trusted server-side environments such as GitHub Actions secrets.
+5. Keep the project URL and public publishable key in frontend environment variables. Keep the service-role/secret key only in trusted server-side environments such as GitHub Actions secrets.
 
 ## Security model
 
