@@ -95,7 +95,7 @@ language sql
 stable
 security definer
 set search_path = ''
-as $
+as $$
     select (select auth.uid()) is not null
        and exists (
             select 1
@@ -203,7 +203,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
     before_row jsonb;
     after_row jsonb;
@@ -261,7 +261,6 @@ on conflict (slug) do nothing;
 
 revoke all on function private.is_surplusindex_admin() from public, anon;
 grant execute on function private.is_surplusindex_admin() to authenticated;
-revoke all on function public.capture_surplusindex_admin_audit() from public, anon, authenticated;
 
 -- Explicit least-privilege grants; RLS controls which rows are visible or mutable.
 grant usage on schema public to anon, authenticated;
