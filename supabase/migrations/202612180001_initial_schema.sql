@@ -3,6 +3,11 @@
 
 create extension if not exists pgcrypto;
 
+-- Keep SECURITY DEFINER authorization helpers outside the exposed API schema.
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+grant usage on schema private to authenticated;
+
 create table if not exists public.sources (
     id uuid primary key default gen_random_uuid(),
     slug text not null unique,
@@ -84,19 +89,20 @@ create table if not exists public.admin_users (
     created_at timestamptz not null default now()
 );
 
-create or replace function public.is_surplusindex_admin()
+create or replace function private.is_surplusindex_admin()
 returns boolean
 language sql
 stable
 security definer
 set search_path = ''
-as $$
-    select exists (
-        select 1
-        from public.admin_users au
-        where au.user_id = (select auth.uid())
-    );
-$$;
+as $
+    select (select auth.uid()) is not null
+       and exists (
+            select 1
+            from public.admin_users au
+            where au.user_id = (select auth.uid())
+       );
+$;
 
 alter table public.sources enable row level security;
 alter table public.listings enable row level security;
@@ -138,50 +144,37 @@ create policy "Public can read observations for public listings"
 create policy "Admins can manage sources"
     on public.sources for all
     to authenticated
-    using ((select public.is_surplusindex_admin()))
-    with check ((select public.is_surplusindex_admin()));
+    using ((select private.is_surplusindex_admin()))
+    with check ((select private.is_surplusindex_admin()));
 
 create policy "Admins can manage listings"
     on public.listings for all
     to authenticated
-    using ((select public.is_surplusindex_admin()))
-    with check ((select public.is_surplusindex_admin()));
+    using ((select private.is_surplusindex_admin()))
+    with check ((select private.is_surplusindex_admin()));
 
 create policy "Admins can manage observations"
     on public.listing_observations for all
     to authenticated
-    using ((select public.is_surplusindex_admin()))
-    with check ((select public.is_surplusindex_admin()));
+    using ((select private.is_surplusindex_admin()))
+    with check ((select private.is_surplusindex_admin()));
 
 create policy "Admins can manage scraper runs"
     on public.scraper_runs for all
     to authenticated
-    using ((select public.is_surplusindex_admin()))
-    with check ((select public.is_surplusindex_admin()));
+    using ((select private.is_surplusindex_admin()))
+    with check ((select private.is_surplusindex_admin()));
 
 create policy "Admins can read admin allowlist"
     on public.admin_users for select
     to authenticated
-    using ((select public.is_surplusindex_admin()));
+    using ((select private.is_surplusindex_admin()));
 
 create policy "Admins can manage admin allowlist"
     on public.admin_users for all
     to authenticated
-    using ((select public.is_surplusindex_admin()))
-    with check ((select public.is_surplusindex_admin()));
-
--- Supabase grants are explicit; RLS remains the row-level gate.
-grant usage on schema public to anon, authenticated;
-
--- Remove any broad default privileges before granting the minimum required.
-revoke all on table public.sources, public.listings, public.listing_observations,
-    public.scraper_runs, public.admin_users, public.admin_audit_logs
-    from public, anon, authenticated;
-
-grant select on public.sources, public.listings, public.listing_observations to anon, authenticated;
-grant select, insert, update, delete on public.sources, public.listings,
-    public.listing_observations, public.scraper_runs, public.admin_users to authenticated;
-grant execute on function public.is_surplusindex_admin() to authenticated;
+    using ((select private.is_surplusindex_admin()))
+    with check ((select private.is_surplusindex_admin()));
 
 -- Audit trail for administrative changes.
 create table if not exists public.admin_audit_logs (
@@ -203,11 +196,9 @@ alter table public.admin_audit_logs enable row level security;
 create policy "Admins can read audit logs"
     on public.admin_audit_logs for select
     to authenticated
-    using ((select public.is_surplusindex_admin()));
+    using ((select private.is_surplusindex_admin()));
 
-grant select on public.admin_audit_logs to authenticated;
-
-create or replace function public.capture_surplusindex_admin_audit()
+create or replace function private.capture_surplusindex_admin_audit()
 returns trigger
 language plpgsql
 security definer
@@ -251,11 +242,11 @@ $;
 
 create trigger listings_admin_audit
     after insert or update or delete on public.listings
-    for each row execute function public.capture_surplusindex_admin_audit();
+    for each row execute function private.capture_surplusindex_admin_audit();
 
 create trigger sources_admin_audit
     after insert or update or delete on public.sources
-    for each row execute function public.capture_surplusindex_admin_audit();
+    for each row execute function private.capture_surplusindex_admin_audit();
 
 -- Seed only sources already present in the current scraper configuration.
 insert into public.sources (slug, name, source_type, base_url)
@@ -268,8 +259,40 @@ values
     ('ebay', 'eBay', 'hardware_marketplace', 'https://www.ebay.com')
 on conflict (slug) do nothing;
 
-revoke all on function public.is_surplusindex_admin() from public, anon;
-grant execute on function public.is_surplusindex_admin() to authenticated;
+revoke all on function private.is_surplusindex_admin() from public, anon;
+grant execute on function private.is_surplusindex_admin() to authenticated;
 revoke all on function public.capture_surplusindex_admin_audit() from public, anon, authenticated;
+
+-- Explicit least-privilege grants; RLS controls which rows are visible or mutable.
+grant usage on schema public to anon, authenticated;
+
+revoke all on table
+    public.sources,
+    public.listings,
+    public.listing_observations,
+    public.scraper_runs,
+    public.admin_users,
+    public.admin_audit_logs
+from public, anon, authenticated;
+
+grant select on
+    public.sources,
+    public.listings,
+    public.listing_observations
+to anon, authenticated;
+
+grant select, insert, update, delete on
+    public.sources,
+    public.listings,
+    public.listing_observations,
+    public.scraper_runs,
+    public.admin_users
+to authenticated;
+
+grant select on public.admin_audit_logs to authenticated;
+grant execute on function private.is_surplusindex_admin() to authenticated;
+
+revoke all on function private.capture_surplusindex_admin_audit()
+    from public, anon, authenticated;
 
 -- Service role bypasses RLS and is intended only for trusted server-side ingestion.
