@@ -174,3 +174,57 @@ def test_similarity_checker_skips_explicit_noindex_pages(tmp_path: Path) -> None
     assert result["total_pages"] == 0
     assert result["noindex_pages"] == ["lot-a.html", "lot-b.html"]
     assert result["pairs_checked"] == 0
+
+
+def test_homepage_has_search_focused_title_social_metadata_and_site_schema(tmp_path: Path) -> None:
+    base_url = "https://surplusindex.vercel.app"
+    SiteGenerator(output_dir=str(tmp_path), base_url=base_url).generate([], [])
+
+    homepage = (tmp_path / "index.html").read_text(encoding="utf-8")
+    soup = BeautifulSoup(homepage, "html.parser")
+
+    assert soup.title is not None
+    assert "Government Surplus Auctions" in soup.title.get_text()
+    description = soup.find("meta", attrs={"name": "description"})
+    assert description is not None
+    assert description["content"].startswith("Browse source-linked U.S. government surplus auctions")
+    assert soup.find("link", rel="canonical")["href"] == f"{base_url}/"
+    assert soup.find("meta", attrs={"property": "og:url"})["content"] == f"{base_url}/"
+    assert soup.find("meta", attrs={"name": "twitter:card"})["content"] == "summary"
+
+    schema = json.loads(soup.find("script", attrs={"type": "application/ld+json"}).string)
+    schema_types = {entry["@type"] for entry in schema["@graph"]}
+    assert schema_types == {"Organization", "WebSite"}
+
+
+def test_local_build_without_base_url_omits_sitewide_json_ld(tmp_path: Path) -> None:
+    SiteGenerator(output_dir=str(tmp_path)).generate([], [])
+    homepage = (tmp_path / "index.html").read_text(encoding="utf-8")
+    soup = BeautifulSoup(homepage, "html.parser")
+
+    assert soup.find("link", rel="canonical")["href"] == "/"
+    assert soup.find("script", attrs={"type": "application/ld+json"}) is None
+
+
+def test_listing_social_metadata_inherits_its_page_title_and_description(tmp_path: Path) -> None:
+    description = (
+        "This lot contains patient monitoring equipment removed from clinical service. "
+        "The source description identifies the monitor units, included accessories, "
+        "visible wear, and the inspection requirements for prospective purchasers. "
+        "Interested bidders should review the published lot record before arranging pickup."
+    )
+    SiteGenerator(
+        output_dir=str(tmp_path),
+        base_url="https://example.test",
+    ).generate([_gsa_listing("GSA-SOCIAL-001", description)], [])
+
+    detail = (tmp_path / "pallets" / "gsa-social-001.html").read_text(encoding="utf-8")
+    soup = BeautifulSoup(detail, "html.parser")
+
+    page_title = soup.title.get_text()
+    description_content = soup.find("meta", attrs={"name": "description"})["content"]
+    assert "Patient monitor surplus lot" in page_title
+    assert "Patient monitor surplus lot" in soup.find("meta", attrs={"property": "og:title"})["content"]
+    assert soup.find("meta", attrs={"property": "og:description"})["content"] == description_content
+    assert "Patient monitor surplus lot" in soup.find("meta", attrs={"name": "twitter:title"})["content"]
+    assert soup.find("meta", attrs={"name": "twitter:description"})["content"] == description_content
