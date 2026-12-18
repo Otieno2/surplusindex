@@ -224,7 +224,7 @@ class SiteGenerator:
             category_chart_data=category_chart_data,
             category_chart_title=category_chart_title,
             hardware_categories=hardware_categories,
-            total_pallets=len(liquidation_listings),
+            total_auctions=len(pallet_data),
             total_surplus=len(surplus_listings),
             total_hardware=len(itad_data),
             total_msrp=total_msrp,
