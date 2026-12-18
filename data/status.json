@@ -1,12 +1,16 @@
 {
-  "run_at": "2026-12-18T11:06:45.748007+00:00",
+  "run_at": "2026-12-18T11:32:00.702948+00:00",
   "mode": "live",
   "datasets": {
     "pallets": {
       "status": "fresh",
       "source": "live",
       "record_count": 850,
-      "last_successful_fetch": "2026-12-18T11:06:45.748007+00:00"
+      "last_successful_fetch": "2026-12-18T11:32:00.702948+00:00",
+      "record_breakdown": {
+        "government_surplus": 850,
+        "liquidation_pallets": 0
+      }
     },
     "itad": {
       "status": "unavailable",
@@ -14,5 +18,20 @@
       "record_count": 0,
       "last_successful_fetch": null
     }
+  },
+  "partner_feeds": {
+    "pallets": {
+      "file": "partner_feeds/pallet_listings.csv",
+      "accepted": 0,
+      "skipped": 0,
+      "status": "no_authorized_rows"
+    },
+    "hardware": {
+      "file": "partner_feeds/hardware_price_observations.csv",
+      "accepted": 0,
+      "skipped": 0,
+      "status": "no_authorized_rows"
+    },
+    "warnings": []
   }
 }
