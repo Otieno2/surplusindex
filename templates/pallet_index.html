@@ -94,7 +94,7 @@
           {% if price_metrics_available %}
           <td class="px-4 py-3 text-right data-cell">{% if listing.total_msrp is not none %}&#36;{{ "%.2f" | format(listing.total_msrp) }}{% else %}—{% endif %}</td>
           {% endif %}
-          <td class="px-4 py-3 text-right data-cell">{% if listing.ask_price is not none %}&#36;{{ "%.2f" | format(listing.ask_price) }}{% elif listing.current_bid is not none %}&#36;{{ "%.2f" | format(listing.current_bid) }}{% else %}—{% endif %}</td>
+          <td class="px-4 py-3 text-right data-cell">{% if listing.ask_price is defined and listing.ask_price is not none %}&#36;{{ "%.2f" | format(listing.ask_price) }}{% elif listing.current_bid is not none %}&#36;{{ "%.2f" | format(listing.current_bid) }}{% else %}—{% endif %}</td>
           {% if price_metrics_available %}
           <td class="px-4 py-3 text-right data-cell">{% if listing.spread is not none %}&#36;{{ "%.2f" | format(listing.spread) }}{% else %}—{% endif %}</td>
           <td class="px-4 py-3 text-right data-cell">{% if listing.spread_pct is not none %}{{ "%.1f" | format(listing.spread_pct) }}%{% else %}—{% endif %}</td>
