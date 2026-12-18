@@ -172,6 +172,12 @@ create policy "Admins can manage admin allowlist"
 
 -- Supabase grants are explicit; RLS remains the row-level gate.
 grant usage on schema public to anon, authenticated;
+
+-- Remove any broad default privileges before granting the minimum required.
+revoke all on table public.sources, public.listings, public.listing_observations,
+    public.scraper_runs, public.admin_users, public.admin_audit_logs
+    from public, anon, authenticated;
+
 grant select on public.sources, public.listings, public.listing_observations to anon, authenticated;
 grant select, insert, update, delete on public.sources, public.listings,
     public.listing_observations, public.scraper_runs, public.admin_users to authenticated;
