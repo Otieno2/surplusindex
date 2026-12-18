@@ -13,6 +13,9 @@ from scrapers.pallet_scraper import PalletScraper
 
 
 def test_live_itad_record_renders_without_demo_only_fields(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setitem(ITADScraper.SOURCES["pcliquidations"], "enabled", True)
+    monkeypatch.setitem(ITADScraper.SOURCES["servermonkey"], "enabled", True)
+    monkeypatch.delenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", raising=False)
     monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
     monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
     scraper = ITADScraper(delay_range=(0, 0))
