@@ -132,3 +132,74 @@ def test_pallet_dataset_reports_government_and_liquidation_counts_separately(mon
         "government_surplus": 1,
         "liquidation_pallets": 2,
     }
+
+
+def test_live_collection_merges_authorized_partner_feeds_and_keeps_gsa_separate(monkeypatch, tmp_path):
+    _configure_data_dir(monkeypatch, tmp_path)
+    partner_pallet = {
+        "auction_id": "PARTNER-supplier-lot-1",
+        "title": "Customer returns mixed electronics pallet",
+        "platform": "Approved Supplier",
+        "category": "electronics",
+        "ask_price": 425.0,
+        "current_bid": None,
+        "total_msrp": None,
+        "number_of_items": None,
+        "source_url": "https://supplier.example/listings/lot-1",
+    }
+    hardware_observations = [{
+        "source": "Approved Hardware Supplier",
+        "title": "Refurbished Dell PowerEdge R740",
+        "price": 650.0,
+        "currency": "USD",
+        "condition": "Refurbished",
+        "condition_group": "refurbished",
+        "listing_url": "https://supplier.example/products/r740",
+        "listing_id": "R740-001",
+        "observed_at": "2026-12-18T10:00:00+00:00",
+        "price_basis": "listing_asking_price",
+    }]
+    partner_hardware = {
+        "component_type": "servers",
+        "model": "Dell PowerEdge R740",
+        "currency": "USD",
+        "median_asking_price": 650.0,
+        "avg_market_price": 650.0,
+        "min_price": 650.0,
+        "max_price": 650.0,
+        "price_sources": 1,
+        "price_source_names": ["Approved Hardware Supplier"],
+        "active_listings": 1,
+        "condition_breakdown": [],
+        "price_observations": hardware_observations,
+        "price_history": [],
+        "last_updated": "2026-12-18T10:00:00+00:00",
+        "slug": "dell-poweredge-r740",
+    }
+    partner_status = {
+        "pallets": {"accepted": 1, "skipped": 0, "status": "loaded"},
+        "hardware": {"accepted": 1, "skipped": 0, "status": "loaded"},
+        "warnings": [],
+    }
+
+    monkeypatch.setattr(surplus_main, "PalletScraper", lambda: StubScraper([
+        {"auction_id": "GSA-1", "platform": "GSA Auctions", "title": "Government vehicle lot"}
+    ]))
+    monkeypatch.setattr(surplus_main, "ITADScraper", lambda: StubScraper([]))
+    monkeypatch.setattr(
+        surplus_main,
+        "load_authorized_partner_feeds",
+        lambda: ([partner_pallet], [partner_hardware], partner_status),
+    )
+
+    pallets, itad, status = surplus_main.collect_data(demo=False)
+
+    assert len(pallets) == 2
+    assert len(itad) == 1
+    assert itad[0]["median_asking_price"] == 650.0
+    assert status["datasets"]["pallets"]["record_breakdown"] == {
+        "government_surplus": 1,
+        "liquidation_pallets": 1,
+    }
+    assert status["partner_feeds"]["pallets"]["accepted"] == 1
+    assert status["partner_feeds"]["hardware"]["accepted"] == 1
