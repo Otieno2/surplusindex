@@ -9,6 +9,7 @@ from urllib.parse import urljoin
 from typing import Any
 
 import requests
+import time
 from bs4 import BeautifulSoup, Tag
 
 from scrapers.base_scraper import BaseScraper
@@ -714,18 +715,25 @@ class ITADScraper(BaseScraper):
                 logger.warning("EBAY_CAMPAIGN_ID must be the 10-digit campaign ID supplied by eBay Partner Network.")
 
         try:
-            token_response = self.session.post(
-                "https://api.ebay.com/identity/v1/oauth2/token",
-                auth=(client_id, client_secret),
-                headers=headers,
-                data={
-                    "grant_type": "client_credentials",
-                    "scope": "https://api.ebay.com/oauth/api_scope",
-                },
-                timeout=30,
-            )
-            token_response.raise_for_status()
-            token = token_response.json()["access_token"]
+            token = getattr(self, "_ebay_access_token", None)
+            expires_at = float(getattr(self, "_ebay_access_token_expires_at", 0.0))
+            if not token or time.monotonic() >= expires_at:
+                token_response = self.session.post(
+                    "https://api.ebay.com/identity/v1/oauth2/token",
+                    auth=(client_id, client_secret),
+                    headers=headers,
+                    data={
+                        "grant_type": "client_credentials",
+                        "scope": "https://api.ebay.com/oauth/api_scope",
+                    },
+                    timeout=30,
+                )
+                token_response.raise_for_status()
+                token_payload = token_response.json()
+                token = token_payload["access_token"]
+                expires_in = int(token_payload.get("expires_in", 7200))
+                self._ebay_access_token = token
+                self._ebay_access_token_expires_at = time.monotonic() + max(60, expires_in - 60)
             request_headers["Authorization"] = f"Bearer {token}"
             response = self.session.get(
                 "https://api.ebay.com/buy/browse/v1/item_summary/search",
