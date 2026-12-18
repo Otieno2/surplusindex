@@ -347,6 +347,7 @@ def test_ebay_pallet_asking_price_is_not_rendered_as_a_current_bid(tmp_path: Pat
         "spread": None,
         "spread_pct": None,
         "number_of_items": 120,
+        "cost_per_unit": None,
         "condition": "Used",
         "hours_remaining": 0,
         "num_bids": None,
