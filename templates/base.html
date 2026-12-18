@@ -11,7 +11,7 @@
   <!-- Open Graph -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="{% block og_title %}SurplusIndex{% endblock %}">
-  <meta property="og:description" content="{% block og_desc %}Live liquidation price data and IT hardware market index{% endblock %}">
+  <meta property="og:description" content="{% block og_desc %}Government surplus auctions, liquidation pallet discovery, and hardware price intelligence{% endblock %}">
 
   <!-- Tailwind CSS via CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -67,7 +67,8 @@
           </a>
           <div class="hidden md:flex items-center gap-6">
             <a href="{{ base_url }}/" class="text-sm font-medium text-surface-700 hover:text-brand-600 transition">Dashboard</a>
-            <a href="{{ base_url }}/category/surplus-government-surplus.html" class="text-sm font-medium text-surface-700 hover:text-brand-600 transition">Government Surplus</a>
+            <a href="{{ base_url }}/#government-surplus" class="text-sm font-medium text-surface-700 hover:text-brand-600 transition">Government Surplus</a>
+            <a href="{{ base_url }}/#liquidation-pallets" class="text-sm font-medium text-surface-700 hover:text-brand-600 transition">Liquidation Pallets</a>
             <a href="{{ base_url }}/#hardware-index" class="text-sm font-medium text-surface-700 hover:text-brand-600 transition">Hardware Index</a>
           </div>
         </div>
@@ -120,8 +121,8 @@
         <div>
           <h3 class="font-bold text-surface-900 mb-2">SurplusIndex</h3>
           <p class="text-sm text-surface-500">
-            Liquidation auction discovery and enterprise hardware asking-price data.
-            Listing pages show the source evidence and collection status.
+            Government surplus discovery, liquidation pallet listings, and enterprise hardware price intelligence.
+            Each feed is kept separate and displays its own collection status.
           </p>
         </div>
         <div>
