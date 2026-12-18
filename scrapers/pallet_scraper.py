@@ -28,6 +28,8 @@ class PalletScraper(BaseScraper):
     SOURCES = {
         "liquidation_com": {
             "base_url": "https://www.liquidation.com",
+            "enabled": False,
+            "disabled_reason": "The marketplace user agreement prohibits spiders, crawlers, and data mining. Re-enable only with an authorized feed or written permission.",
             "categories": [
                 "/wholesale-computers.html",
                 "/consumer-electronics.html",
@@ -36,6 +38,8 @@ class PalletScraper(BaseScraper):
         },
         "directliquidation": {
             "base_url": "https://www.directliquidation.com",
+            "enabled": False,
+            "disabled_reason": "Automated collection is disabled pending an authorized feed or written permission from the marketplace.",
             "categories": [
                 "/search?sort=newestListings",
                 "/electronics",
@@ -55,6 +59,13 @@ class PalletScraper(BaseScraper):
         all_listings: list[dict[str, Any]] = []
 
         for source_name, config in self.SOURCES.items():
+            if config.get("enabled", True) is False:
+                logger.info(
+                    "Skipping %s: %s",
+                    source_name,
+                    config.get("disabled_reason", "source is disabled"),
+                )
+                continue
             logger.info("Scraping %s...", source_name)
             for category_path in config["categories"]:
                 if source_name == "gsa":

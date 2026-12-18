@@ -26,6 +26,7 @@ from generators.site_generator import SiteGenerator
 from scrapers.demo_data import generate_demo_itad, generate_demo_pallets
 from scrapers.itad_scraper import ITADScraper
 from scrapers.pallet_scraper import PalletScraper
+from scrapers.partner_feed import load_authorized_partner_feeds, merge_hardware_records
 
 logging.basicConfig(
     level=logging.INFO,
@@ -358,6 +359,10 @@ def collect_data(
             pallet_scraper.close()
             itad_scraper.close()
 
+        partner_pallets, partner_itad, partner_feed_status = load_authorized_partner_feeds()
+        fresh_pallets.extend(partner_pallets)
+        fresh_itad = merge_hardware_records(fresh_itad, partner_itad)
+
         has_fresh_data = bool(fresh_pallets or fresh_itad)
         pallets: list[dict[str, Any]] = []
         itad: list[dict[str, Any]] = []
@@ -423,6 +428,14 @@ def collect_data(
                     _write_dataset(name, [])
 
             if name == "pallets":
+                government_surplus_count = sum(
+                    1 for item in records
+                    if str(item.get("platform") or "").casefold() == "gsa auctions"
+                )
+                dataset_status[name]["record_breakdown"] = {
+                    "government_surplus": government_surplus_count,
+                    "liquidation_pallets": len(records) - government_surplus_count,
+                }
                 pallets = records
             else:
                 itad = records
@@ -431,6 +444,7 @@ def collect_data(
             "run_at": now,
             "mode": "live",
             "datasets": dataset_status,
+            "partner_feeds": partner_feed_status,
         }
 
     status_path = DATA_DIR / DATA_STATUS_FILE

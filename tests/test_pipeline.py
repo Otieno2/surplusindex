@@ -13,6 +13,9 @@ from scrapers.pallet_scraper import PalletScraper
 
 
 def test_live_itad_record_renders_without_demo_only_fields(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setitem(ITADScraper.SOURCES["pcliquidations"], "enabled", True)
+    monkeypatch.setitem(ITADScraper.SOURCES["servermonkey"], "enabled", True)
+    monkeypatch.delenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", raising=False)
     monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
     monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
     scraper = ITADScraper(delay_range=(0, 0))
@@ -331,3 +334,41 @@ def test_similarity_report_keeps_all_violations_not_only_first_twenty(tmp_path: 
 
     assert report["total_violations"] == len(report["violations"])
     assert report["total_violations"] > 20
+
+
+def test_partner_pallet_asking_price_is_not_rendered_as_a_current_bid(tmp_path: Path) -> None:
+    listing = {
+        "auction_id": "PARTNER-feed-lot-123",
+        "title": "Customer Returns Liquidation Pallet",
+        "category": "general-merchandise",
+        "platform": "Approved Partner Feed",
+        "total_msrp": None,
+        "ask_price": 450.0,
+        "current_bid": None,
+        "price_currency": "USD",
+        "price_basis": "listing_asking_price",
+        "spread": None,
+        "spread_pct": None,
+        "number_of_items": 120,
+        "cost_per_unit": None,
+        "condition": "Used",
+        "hours_remaining": 0,
+        "num_bids": None,
+        "source_url": "https://supplier.example/listings/LOT-123",
+    }
+    SiteGenerator(output_dir=str(tmp_path)).generate([listing], [])
+
+    homepage = BeautifulSoup(
+        (tmp_path / "index.html").read_text(encoding="utf-8"),
+        "lxml",
+    )
+    assert "Ask: $450.00" in homepage.get_text(" ", strip=True)
+
+    detail = BeautifulSoup(
+        (tmp_path / "pallets" / "partner-feed-lot-123.html").read_text(encoding="utf-8"),
+        "lxml",
+    )
+    detail_text = detail.get_text(" ", strip=True)
+    assert "Asking Price" in detail_text
+    assert "$450.00" in detail_text
+    assert "Not reported" not in detail_text

@@ -170,6 +170,7 @@ def test_gsa_listing_without_optional_quantity_keeps_unknowns_unestimated() -> N
 
 
 def test_ebay_browse_results_require_exact_model_and_keep_listing_evidence(monkeypatch) -> None:
+    monkeypatch.setenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", "true")
     monkeypatch.setenv("EBAY_CLIENT_ID", "client")
     monkeypatch.setenv("EBAY_CLIENT_SECRET", "secret")
     monkeypatch.delenv("EBAY_CAMPAIGN_ID", raising=False)
@@ -210,6 +211,7 @@ def test_ebay_browse_results_require_exact_model_and_keep_listing_evidence(monke
 
 
 def test_ebay_campaign_header_uses_returned_affiliate_url(monkeypatch) -> None:
+    monkeypatch.setenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", "true")
     monkeypatch.setenv("EBAY_CLIENT_ID", "client")
     monkeypatch.setenv("EBAY_CLIENT_SECRET", "secret")
     monkeypatch.setenv("EBAY_CAMPAIGN_ID", "1234567890")
@@ -318,7 +320,10 @@ def test_pcliquidations_product_links_are_parsed_without_known_card_classes() ->
     )
 
 
-def test_itad_price_record_separates_condition_groups() -> None:
+def test_itad_price_record_separates_condition_groups(monkeypatch) -> None:
+    monkeypatch.setenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", "true")
+    monkeypatch.setitem(ITADScraper.SOURCES["pcliquidations"], "enabled", True)
+    monkeypatch.setitem(ITADScraper.SOURCES["servermonkey"], "enabled", True)
     scraper = ITADScraper(delay_range=(0, 0))
     scraper._search_ebay_listings = lambda model: [
         {
@@ -388,6 +393,8 @@ def test_itad_condition_normalizer_is_conservative() -> None:
 
 
 def test_pcliquidations_uses_public_catalogue_and_caches_page(monkeypatch) -> None:
+    monkeypatch.setitem(ITADScraper.SOURCES["pcliquidations"], "enabled", True)
+    monkeypatch.delenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", raising=False)
     monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
     monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
     scraper = ITADScraper(delay_range=(0, 0))
@@ -426,6 +433,7 @@ def test_pcliquidations_uses_public_catalogue_and_caches_page(monkeypatch) -> No
 
 
 def test_itad_warns_once_when_ebay_credentials_are_missing(monkeypatch, caplog) -> None:
+    monkeypatch.delenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", raising=False)
     monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
     monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
     scraper = ITADScraper(delay_range=(0, 0))
@@ -436,7 +444,22 @@ def test_itad_warns_once_when_ebay_credentials_are_missing(monkeypatch, caplog) 
 
 
 
+
+def test_ebay_price_index_api_requires_explicit_use_approval(monkeypatch, caplog) -> None:
+    monkeypatch.setenv("EBAY_CLIENT_ID", "client")
+    monkeypatch.setenv("EBAY_CLIENT_SECRET", "secret")
+    monkeypatch.delenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", raising=False)
+    scraper = ITADScraper(delay_range=(0, 0))
+
+    with patch.object(scraper.session, "post") as post_mock:
+        assert scraper._search_ebay_listings("Dell PowerEdge R740") == []
+
+    post_mock.assert_not_called()
+    assert "disabled pending written approval" in caplog.text
+
+
 def test_servermonkey_catalog_follows_model_page_and_labels_starting_price(monkeypatch) -> None:
+    monkeypatch.setitem(ITADScraper.SOURCES["servermonkey"], "enabled", True)
     monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
     monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
     scraper = ITADScraper(delay_range=(0, 0))
@@ -628,3 +651,36 @@ def test_liquidation_listing_has_no_affiliate_link_without_approved_url(monkeypa
     assert listing is not None
     assert listing["affiliate_tracked"] is False
     assert listing["affiliate_url"] is None
+
+
+def test_blocked_pallet_sources_are_disabled_by_default() -> None:
+    assert PalletScraper.SOURCES["liquidation_com"]["enabled"] is False
+    assert PalletScraper.SOURCES["directliquidation"]["enabled"] is False
+    assert ITADScraper.SOURCES["pcliquidations"]["enabled"] is False
+    assert ITADScraper.SOURCES["servermonkey"]["enabled"] is False
+
+
+def test_pallet_scraper_does_not_request_blocked_marketplaces(monkeypatch) -> None:
+    scraper = PalletScraper(delay_range=(0, 0))
+    visited: list[str] = []
+    monkeypatch.setattr(scraper, "fetch_page", lambda url: visited.append(url))
+    monkeypatch.setattr(scraper, "_fetch_gsa", lambda path: [])
+
+    assert scraper.scrape() == []
+    assert visited == []
+
+
+def test_hardware_scraper_does_not_request_disabled_marketplaces(monkeypatch) -> None:
+    monkeypatch.delenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", raising=False)
+    monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
+    monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
+    scraper = ITADScraper(delay_range=(0, 0))
+    visited: list[str] = []
+
+    def unexpected_request(url: str):
+        visited.append(url)
+        raise AssertionError(f"Disabled hardware source was requested: {url}")
+
+    monkeypatch.setattr(scraper, "fetch_page", unexpected_request)
+    assert scraper.scrape() == []
+    assert visited == []

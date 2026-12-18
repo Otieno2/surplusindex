@@ -67,6 +67,29 @@ cd output && python -m http.server 8000
 
 Do not present demo data as real market quotes. Verify live source listings before using prices to make purchasing decisions.
 
+### Live marketplace source configuration
+
+SurplusIndex separates the public-sector auction feed from retail liquidation pallets and hardware price observations. The collectors must only use sources that authorize this specific collection and public-display use.
+
+- GSA Auctions remains the current government-surplus source. Its records are counted separately and are never presented as liquidation pallets.
+- Automated crawling of Liquidation.com is disabled because its User Agreement prohibits spiders, crawlers, robots, and data-mining.
+- DirectLiquidation automated collection is disabled pending written permission or an approved data feed. Publicly viewable listing pages do not, by themselves, grant permission to crawl or republish them.
+- PC Liquidations automated access is disabled because its current site terms require a separate written agreement for non-browser access.
+- ServerMonkey collection is disabled while the current requests receive HTTP 403. SurplusIndex does not attempt to bypass access restrictions.
+- eBay Browse API use for the external price index is disabled by default. It must not be enabled unless eBay has specifically authorized this use in writing; ordinary API credentials alone are not treated as permission.
+
+### Authorized supplier imports
+
+Use the CSV templates in `partner_feeds/`:
+
+- `pallet_listings.csv` accepts authorized liquidation-lot exports with a stable source ID, source URL, observed price type, currency, and timestamp.
+- `hardware_price_observations.csv` accepts authorized hardware listing observations with exact model identity and asking-price evidence.
+
+The importer rejects rows that lack public-display authorization, source identifiers, HTTPS listing URLs, timezone-aware observation timestamps, valid prices, or USD currency. It does not infer quantity, condition, MSRP, or completed-sale prices. The templates contain headers only and create no listings.
+
+Only commit partner records when the provider's agreement permits public display and redistribution through SurplusIndex. Do not place confidential supplier data or private contract details in this public repository. See [partner feed instructions](partner_feeds/README.md) for the column definitions.
+
+The machine-readable `/api/data-status.json` report includes a separate `record_breakdown` for government-surplus and liquidation-pallet listings. A non-zero government-surplus count does not imply that any liquidation pallets have been collected.
 ## Content Strategy: Data-to-LLM Ratio
 
 Pages prioritize useful source-backed market data, clear methodology, and original analysis. Similarity checks are a quality-control signal; they do not guarantee search ranking or policy compliance:

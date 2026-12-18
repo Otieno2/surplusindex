@@ -5,8 +5,8 @@ import os
 import re
 from datetime import datetime, timezone
 from statistics import median
-from urllib.parse import urljoin
 from typing import Any
+from urllib.parse import urljoin
 
 import requests
 from bs4 import BeautifulSoup, Tag
@@ -140,12 +140,16 @@ class ITADScraper(BaseScraper):
     SOURCES = {
         "pcliquidations": {
             "base_url": "https://www.pcliquidations.com",
+            "enabled": False,
+            "disabled_reason": "Automated access is prohibited by the site terms without a separate written agreement.",
             "search_path": "/refurbished-servers",
             "search_by_model": False,
             "categories": ("servers",),
         },
         "servermonkey": {
             "base_url": "https://www.servermonkey.com",
+            "enabled": False,
+            "disabled_reason": "The current collector receives HTTP 403; no attempt will be made to bypass that restriction.",
             "search_path": "/dell-rack-server",
             "search_by_model": False,
             "model_detail_pages": True,
@@ -519,6 +523,13 @@ class ITADScraper(BaseScraper):
             page_cache = self._itad_source_page_cache = {}
 
         for source_name, config in self.SOURCES.items():
+            if config.get("enabled", True) is False:
+                logger.info(
+                    "Skipping %s: %s",
+                    source_name,
+                    config.get("disabled_reason", "source is disabled"),
+                )
+                continue
             allowed_categories = config.get("categories")
             if allowed_categories and category not in allowed_categories:
                 continue
@@ -685,7 +696,20 @@ class ITADScraper(BaseScraper):
         return round(float(median(usd_prices)), 2) if usd_prices else None
 
     def _search_ebay_listings(self, model: str) -> list[dict[str, Any]]:
-        """Search the official eBay Browse API and retain listing-level evidence."""
+        """Search eBay only after explicit policy approval for this use case.
+
+        SurplusIndex must not use marketplace content to build an external price
+        index unless the marketplace has authorized that specific use in writing.
+        """
+        approved = os.getenv("SURPLUSINDEX_EBAY_DATA_USE_APPROVED", "").strip().lower() == "true"
+        if not approved:
+            if not getattr(self, "_ebay_policy_notice_logged", False):
+                logger.warning(
+                    "eBay Browse API is disabled pending written approval for use in SurplusIndex's external price index."
+                )
+                self._ebay_policy_notice_logged = True
+            return []
+
         client_id = os.getenv("EBAY_CLIENT_ID")
         client_secret = os.getenv("EBAY_CLIENT_SECRET")
         if not client_id or not client_secret:
