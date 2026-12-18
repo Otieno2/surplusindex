@@ -176,7 +176,11 @@ class SiteGenerator:
             if price_metrics_available
             else (lambda item: item.get("current_bid") or 0)
         )
-        top_surplus = sorted(surplus_listings, key=sort_key, reverse=True)[:10]
+        top_surplus = sorted(
+            surplus_listings,
+            key=lambda item: item.get('current_bid') or 0,
+            reverse=True,
+        )[:10]
         top_pallets = sorted(liquidation_listings, key=sort_key, reverse=True)[:10]
         featured_auctions = top_surplus if surplus_listings else top_pallets
         featured_auction_label = (
