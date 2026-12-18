@@ -21,7 +21,7 @@ type ScraperRun = {
 };
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
 const configured = Boolean(supabaseUrl && supabaseKey);
 const supabase: SupabaseClient | null = configured
   ? createClient(supabaseUrl!, supabaseKey!, {
@@ -126,7 +126,7 @@ export default function App() {
   }
 
   if (!configured) {
-    return <main className="center"><section className="panel"><p className="eyebrow">SURPLUSINDEX / ADMIN</p><h1>Configuration required</h1><p>Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> to this deployment's environment variables.</p><p className="muted">Never add a service-role key to this application.</p></section></main>;
+    return <main className="center"><section className="panel"><p className="eyebrow">SURPLUSINDEX / ADMIN</p><h1>Configuration required</h1><p>Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> to this deployment's environment variables.</p><p className="muted">Never add a service-role key to this application.</p></section></main>;
   }
 
   if (!session) {
