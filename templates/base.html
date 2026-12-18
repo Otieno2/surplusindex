@@ -3,15 +3,33 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}SurplusIndex{% endblock %} | Surplus &amp; Hardware Intelligence</title>
-  <meta name="description" content="{% block meta_desc %}Source-backed liquidation auction listings and enterprise hardware asking prices. Review listing evidence, pricing methods, and data freshness.{% endblock %}">
+  <title>{% block title %}SurplusIndex{% endblock %} | SurplusIndex</title>
+  <meta name="description" content="{% block meta_desc %}Explore source-linked government surplus auction listings, published bid information, and auction history from SurplusIndex.{% endblock %}">
   <meta name="robots" content="{% block robots %}index, follow{% endblock %}">
-  <link rel="canonical" href="{{ base_url }}/{% block canonical %}{% endblock %}">
+  {% set canonical_path %}{% block canonical %}{% endblock %}{% endset %}
+  <link rel="canonical" href="{{ base_url }}/{{ canonical_path | trim }}">
 
-  <!-- Open Graph -->
+  <!-- Open Graph and social sharing -->
   <meta property="og:type" content="website">
-  <meta property="og:title" content="{% block og_title %}SurplusIndex{% endblock %}">
-  <meta property="og:description" content="{% block og_desc %}Government surplus auctions, liquidation pallet discovery, and hardware price intelligence{% endblock %}">
+  <meta property="og:site_name" content="SurplusIndex">
+  <meta property="og:url" content="{{ base_url }}/{{ canonical_path | trim }}">
+  <meta property="og:title" content="{% block og_title %}SurplusIndex | Government Surplus Auction Data{% endblock %}">
+  <meta property="og:description" content="{% block og_desc %}Explore source-linked government surplus auction listings, published bid information, and auction history.{% endblock %}">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="{% block twitter_title %}SurplusIndex | Government Surplus Auction Data{% endblock %}">
+  <meta name="twitter:description" content="{% block twitter_desc %}Explore source-linked government surplus auction listings, published bid information, and auction history.{% endblock %}">
+
+  {% if base_url %}
+  <script type="application/ld+json">
+  {{ {
+    "@context": "https://schema.org",
+    "@graph": [
+      {"@type": "Organization", "@id": base_url ~ "/#organization", "name": "SurplusIndex", "url": base_url},
+      {"@type": "WebSite", "@id": base_url ~ "/#website", "name": "SurplusIndex", "url": base_url, "publisher": {"@id": base_url ~ "/#organization"}, "inLanguage": "en"}
+    ]
+  } | tojson }}
+  </script>
+  {% endif %}
 
   <!-- Tailwind CSS via CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
