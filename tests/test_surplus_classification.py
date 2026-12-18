@@ -34,6 +34,10 @@ def test_gsa_records_render_under_government_surplus_not_pallets(tmp_path: Path)
         "num_bids": None,
         "source_url": "https://www.gsaauctions.gov/auctions/preview/test",
         "lot_description": "Government vehicle auction lot.",
+        "reserve_amount": None,
+        "bid_increment": None,
+        "sale_bidders_count": None,
+        "instructions": [],
     }
     SiteGenerator(output_dir=str(tmp_path)).generate([listing], [])
 
