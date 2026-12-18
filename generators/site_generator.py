@@ -26,6 +26,26 @@ from generators.llm_summarizer import LLMSummarizer
 logger = logging.getLogger(__name__)
 
 
+def classify_surplus_asset(record: dict[str, Any]) -> str:
+    """Classify a government-surplus lot by title and published description."""
+    text = " ".join(
+        str(record.get(key) or "")
+        for key in ("title", "lot_description", "category")
+    ).casefold()
+    rules = (
+        ("aircraft", ("aircraft", "helicopter", "blackhawk", "airplane", "aviation")),
+        ("vehicles", ("vehicle", "automobile", "car ", "truck", "suv", "sedan", "chevrolet", "nissan", "ford ", "gmc ", "jeep ", "pickup")),
+        ("medical-equipment", ("medical", "patient monitor", "intellivue", "philips", "hospital", "clinical", "surgical", "diagnostic")),
+        ("machinery", ("skid steer", "bobcat", "forklift", "tractor", "loader", "excavator", "industrial machine", "mower")),
+        ("electronics", ("computer", "laptop", "desktop", "server", "network", "printer", "tablet", "electronics", "monitor")),
+        ("furniture", ("desk", "chair", "table", "cabinet", "sofa", "furniture")),
+    )
+    for asset_type, keywords in rules:
+        if any(keyword in text for keyword in keywords):
+            return asset_type
+    return "other-surplus"
+
+
 class SiteGenerator:
     """Generate the full static site from scraped data."""
 
@@ -74,6 +94,12 @@ class SiteGenerator:
         # Jinja environment globals are inherited by every page template, so
         # visitors see whether figures are live, stale, unavailable, or demo.
         self.env.globals["data_status"] = data_status or {}
+
+        # Derived browse labels do not modify the archived source records.
+        pallet_data = [dict(item) for item in pallet_data]
+        for item in pallet_data:
+            if str(item.get("platform") or "").casefold() == "gsa auctions":
+                item["asset_type"] = classify_surplus_asset(item)
 
         self._prepare_output_dir()
 
@@ -130,48 +156,76 @@ class SiteGenerator:
         itad_data: list[dict[str, Any]],
     ) -> None:
         template = self.env.get_template("index.html")
-
+        surplus_listings = [
+            item for item in pallet_data
+            if str(item.get("platform") or "").casefold() == "gsa auctions"
+        ]
+        liquidation_listings = [
+            item for item in pallet_data
+            if str(item.get("platform") or "").casefold() != "gsa auctions"
+        ]
         priced_pallets = [
-            p for p in pallet_data
-            if p.get("total_msrp") is not None
-            and float(p.get("total_msrp") or 0) > 0
-            and p.get("spread_pct") is not None
+            item for item in liquidation_listings
+            if item.get("total_msrp") is not None
+            and float(item.get("total_msrp") or 0) > 0
+            and item.get("spread_pct") is not None
         ]
         price_metrics_available = bool(priced_pallets)
-        top_pallets = sorted(
-            pallet_data,
-            key=lambda x: (x.get("spread") or 0) if price_metrics_available else (x.get("current_bid") or 0),
-            reverse=True,
-        )[:10]
+        sort_key = (
+            (lambda item: item.get("spread") or 0)
+            if price_metrics_available
+            else (lambda item: item.get("current_bid") or 0)
+        )
+        top_surplus = sorted(surplus_listings, key=sort_key, reverse=True)[:10]
+        top_pallets = sorted(liquidation_listings, key=sort_key, reverse=True)[:10]
+        featured_auctions = top_surplus if surplus_listings else top_pallets
+        featured_auction_label = (
+            "Government Surplus Auctions" if surplus_listings else "Liquidation Pallet Listings"
+        )
         top_hardware = sorted(
             itad_data,
-            key=lambda x: x.get("median_asking_price", x.get("avg_market_price")) or 0,
+            key=lambda item: item.get("median_asking_price", item.get("avg_market_price")) or 0,
             reverse=True,
         )[:10]
 
         pallet_categories: dict[str, int] = {}
-        for item in pallet_data:
+        for item in liquidation_listings:
             cat = item.get("category", "general")
             pallet_categories[cat] = pallet_categories.get(cat, 0) + 1
-
+        surplus_categories: dict[str, int] = {}
+        for item in surplus_listings:
+            cat = item.get("asset_type", "other-surplus")
+            surplus_categories[cat] = surplus_categories.get(cat, 0) + 1
         hardware_categories: dict[str, int] = {}
         for item in itad_data:
             cat = item.get("component_type", "other")
             hardware_categories[cat] = hardware_categories.get(cat, 0) + 1
 
-        total_msrp = sum(float(p.get("total_msrp") or 0) for p in priced_pallets)
-        total_bid_value = sum(float(p.get("current_bid") or 0) for p in pallet_data)
+        category_chart_data = surplus_categories or pallet_categories
+        category_chart_title = (
+            "Government Surplus by Asset Type" if surplus_categories
+            else "Liquidation Pallets by Category"
+        )
+        total_msrp = sum(float(item.get("total_msrp") or 0) for item in priced_pallets)
+        total_bid_value = sum(float(item.get("current_bid") or 0) for item in liquidation_listings)
         avg_spread_pct = (
-            sum(float(p.get("spread_pct") or 0) for p in priced_pallets) / len(priced_pallets)
+            sum(float(item.get("spread_pct") or 0) for item in priced_pallets) / len(priced_pallets)
             if priced_pallets else None
         )
 
         html = template.render(
             top_pallets=top_pallets,
+            top_surplus=top_surplus,
+            featured_auctions=featured_auctions,
+            featured_auction_label=featured_auction_label,
             top_hardware=top_hardware,
             pallet_categories=pallet_categories,
+            surplus_categories=surplus_categories,
+            category_chart_data=category_chart_data,
+            category_chart_title=category_chart_title,
             hardware_categories=hardware_categories,
-            total_pallets=len(pallet_data),
+            total_pallets=len(liquidation_listings),
+            total_surplus=len(surplus_listings),
             total_hardware=len(itad_data),
             total_msrp=total_msrp,
             total_bid_value=total_bid_value,
@@ -204,6 +258,10 @@ class SiteGenerator:
             summary = self.summarizer.summarize_pallet(listing)
             slug = self._slugify(listing.get("auction_id", f"pallet-{count}"))
             cat = listing.get("category", "general")
+            if str(listing.get("platform") or "").casefold() == "gsa auctions":
+                listing["category_url"] = f"{self.base_url}/category/surplus-{self._slugify(listing.get('asset_type', 'other-surplus'))}.html"
+            else:
+                listing["category_url"] = f"{self.base_url}/category/pallets-{self._slugify(cat)}.html"
             has_price_metrics = (
                 listing.get("total_msrp") is not None
                 and float(listing.get("total_msrp") or 0) > 0
@@ -303,27 +361,30 @@ class SiteGenerator:
         index_template = self.env.get_template("pallet_index.html")
         itad_index_template = self.env.get_template("itad_index.html")
         count = 0
-
-        # Pallet category indexes
         pallet_cats: dict[str, list] = {}
+        surplus_cats: dict[str, list] = {}
         for item in pallet_data:
-            cat = item.get("category", "general")
-            pallet_cats.setdefault(cat, []).append(item)
+            if str(item.get("platform") or "").casefold() == "gsa auctions":
+                asset_type = item.get("asset_type") or classify_surplus_asset(item)
+                surplus_cats.setdefault(asset_type, []).append(item)
+            else:
+                cat = item.get("category", "general")
+                pallet_cats.setdefault(cat, []).append(item)
 
-        for cat, items in pallet_cats.items():
+        def render_auction_category(category, items, collection_label, filename, category_heading=None):
+            nonlocal count
             priced_items = [
                 item for item in items
                 if item.get("total_msrp") is not None
                 and float(item.get("total_msrp") or 0) > 0
                 and item.get("spread") is not None
             ]
-            price_metrics_available = bool(priced_items)
+            has_prices = bool(priced_items)
             items_sorted = sorted(
                 items,
                 key=lambda item: (
                     float(item.get("spread") or 0)
-                    if price_metrics_available
-                    else float(item.get("current_bid") or 0)
+                    if has_prices else float(item.get("current_bid") or 0)
                 ),
                 reverse=True,
             )
@@ -335,32 +396,45 @@ class SiteGenerator:
                 sum(float(item["total_msrp"]) for item in priced_items)
                 if priced_items else None
             )
-
             html = index_template.render(
-                category=cat,
+                category=category,
+                category_heading=category_heading or category.replace("-", " ").title(),
+                collection_label=collection_label,
                 listings=items_sorted,
                 total_listings=len(items),
                 avg_spread=avg_spread,
                 total_value=total_value,
-                price_metrics_available=price_metrics_available,
+                price_metrics_available=has_prices,
                 priced_listing_count=len(priced_items),
                 base_url=self.base_url,
                 generated_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
             )
-            filepath = self.output_dir / "category" / f"pallets-{self._slugify(cat)}.html"
-            filepath.write_text(html, encoding="utf-8")
+            (self.output_dir / "category" / filename).write_text(html, encoding="utf-8")
             count += 1
 
-        # ITAD category indexes
+        for cat, items in pallet_cats.items():
+            render_auction_category(
+                cat, items, "Liquidation Pallets", f"pallets-{self._slugify(cat)}.html"
+            )
+        for asset_type, items in surplus_cats.items():
+            render_auction_category(
+                asset_type, items, "Government Surplus", f"surplus-{self._slugify(asset_type)}.html"
+            )
+        all_surplus = [item for items in surplus_cats.values() for item in items]
+        if all_surplus:
+            render_auction_category(
+                "government-surplus", all_surplus, "Government Surplus",
+                "surplus-government-surplus.html", "All Government Surplus"
+            )
+
         itad_cats: dict[str, list] = {}
         for item in itad_data:
             cat = item.get("component_type", "other")
             itad_cats.setdefault(cat, []).append(item)
-
         for cat, items in itad_cats.items():
             items_sorted = sorted(
                 items,
-                key=lambda item: item.get("avg_market_price") or 0,
+                key=lambda item: item.get("median_asking_price", item.get("avg_market_price")) or 0,
                 reverse=True,
             )
             model_medians = [
@@ -368,56 +442,35 @@ class SiteGenerator:
                 for item in items
                 if item.get("median_asking_price", item.get("avg_market_price")) is not None
             ]
-            avg_price = median(model_medians) if model_medians else 0
-
             html = itad_index_template.render(
                 category=cat,
                 hardware_items=items_sorted,
                 total_items=len(items),
-                avg_price=avg_price,
+                avg_price=median(model_medians) if model_medians else 0,
                 base_url=self.base_url,
                 generated_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
             )
-            filepath = self.output_dir / "category" / f"hardware-{self._slugify(cat)}.html"
-            filepath.write_text(html, encoding="utf-8")
+            (self.output_dir / "category" / f"hardware-{self._slugify(cat)}.html").write_text(html, encoding="utf-8")
             count += 1
 
-        # Keep every category URL used by the navigation available even before
-        # the first successful collection. Empty pages are explicit; they never
-        # contain fabricated listings or prices.
+        # Keep the legacy pallet-category routes available for real pallet feeds.
         for cat in ("consumer-electronics", "computers-networking", "home-garden", "general-merchandise"):
             filepath = self.output_dir / "category" / f"pallets-{cat}.html"
-            if filepath.exists():
-                continue
-            html = index_template.render(
-                category=cat,
-                listings=[],
-                total_listings=0,
-                avg_spread=None,
-                total_value=None,
-                price_metrics_available=False,
-                priced_listing_count=0,
-                base_url=self.base_url,
-                generated_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-            )
-            filepath.write_text(html, encoding="utf-8")
-            count += 1
-
+            if not filepath.exists():
+                render_auction_category(
+                    cat, [], "Liquidation Pallets", f"pallets-{cat}.html"
+                )
         for cat in ("servers", "networking", "gpus", "memory"):
             filepath = self.output_dir / "category" / f"hardware-{cat}.html"
             if filepath.exists():
                 continue
             html = itad_index_template.render(
-                category=cat,
-                hardware_items=[],
-                total_items=0,
-                avg_price=0,
+                category=cat, hardware_items=[], total_items=0, avg_price=0,
                 base_url=self.base_url,
                 generated_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
             )
             filepath.write_text(html, encoding="utf-8")
             count += 1
-
         return count
 
     @staticmethod
