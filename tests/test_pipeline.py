@@ -333,12 +333,12 @@ def test_similarity_report_keeps_all_violations_not_only_first_twenty(tmp_path: 
     assert report["total_violations"] > 20
 
 
-def test_ebay_pallet_asking_price_is_not_rendered_as_a_current_bid(tmp_path: Path) -> None:
+def test_partner_pallet_asking_price_is_not_rendered_as_a_current_bid(tmp_path: Path) -> None:
     listing = {
-        "auction_id": "EBAY-PALLET-123",
-        "title": "Customer Returns Liquidation Pallet - 120 Units",
+        "auction_id": "PARTNER-feed-lot-123",
+        "title": "Customer Returns Liquidation Pallet",
         "category": "general-merchandise",
-        "platform": "eBay",
+        "platform": "Approved Partner Feed",
         "total_msrp": None,
         "ask_price": 450.0,
         "current_bid": None,
@@ -351,7 +351,7 @@ def test_ebay_pallet_asking_price_is_not_rendered_as_a_current_bid(tmp_path: Pat
         "condition": "Used",
         "hours_remaining": 0,
         "num_bids": None,
-        "source_url": "https://www.ebay.com/itm/PALLET-123",
+        "source_url": "https://supplier.example/listings/LOT-123",
     }
     SiteGenerator(output_dir=str(tmp_path)).generate([listing], [])
 
@@ -362,7 +362,7 @@ def test_ebay_pallet_asking_price_is_not_rendered_as_a_current_bid(tmp_path: Pat
     assert "Ask: $450.00" in homepage.get_text(" ", strip=True)
 
     detail = BeautifulSoup(
-        (tmp_path / "pallets" / "ebay-pallet-123.html").read_text(encoding="utf-8"),
+        (tmp_path / "pallets" / "partner-feed-lot-123.html").read_text(encoding="utf-8"),
         "lxml",
     )
     detail_text = detail.get_text(" ", strip=True)
