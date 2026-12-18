@@ -628,3 +628,91 @@ def test_liquidation_listing_has_no_affiliate_link_without_approved_url(monkeypa
     assert listing is not None
     assert listing["affiliate_tracked"] is False
     assert listing["affiliate_url"] is None
+
+
+def test_ebay_browse_api_collects_only_real_liquidation_pallet_listings(monkeypatch) -> None:
+    monkeypatch.setenv("EBAY_CLIENT_ID", "client")
+    monkeypatch.setenv("EBAY_CLIENT_SECRET", "secret")
+    monkeypatch.delenv("EBAY_CAMPAIGN_ID", raising=False)
+    scraper = PalletScraper(delay_range=(0, 0))
+    scraper._throttle = lambda: None
+
+    token_response = Mock()
+    token_response.json.return_value = {"access_token": "token", "expires_in": 7200}
+    token_response.raise_for_status.return_value = None
+
+    search_response = Mock()
+    search_response.headers = {"Date": "Fri, 18 Dec 2026 12:00:00 GMT"}
+    search_response.json.return_value = {
+        "itemSummaries": [
+            {
+                "itemId": "v1|PALLET-123|0",
+                "title": "Customer Returns Liquidation Pallet - 120 Units",
+                "price": {"value": "450.00", "currency": "USD"},
+                "buyingOptions": ["FIXED_PRICE"],
+                "condition": "Used",
+                "itemWebUrl": "https://www.ebay.com/itm/PALLET-123",
+                "itemEndDate": "2026-12-25T12:00:00.000Z",
+            },
+            {
+                "itemId": "v1|PALLET-456|0",
+                "title": "Wholesale Overstock Pallet of Electronics",
+                "currentBidPrice": {"value": "275.00", "currency": "USD"},
+                "price": {"value": "275.00", "currency": "USD"},
+                "buyingOptions": ["AUCTION"],
+                "condition": "Used",
+                "itemWebUrl": "https://www.ebay.com/itm/PALLET-456",
+            },
+            {
+                "itemId": "v1|WOOD-1|0",
+                "title": "Wooden shipping pallet",
+                "price": {"value": "22.00", "currency": "USD"},
+                "buyingOptions": ["FIXED_PRICE"],
+                "itemWebUrl": "https://www.ebay.com/itm/WOOD-1",
+            },
+            {
+                "itemId": "v1|CAD-1|0",
+                "title": "Liquidation pallet of customer returns",
+                "price": {"value": "300.00", "currency": "CAD"},
+                "buyingOptions": ["FIXED_PRICE"],
+                "itemWebUrl": "https://www.ebay.com/itm/CAD-1",
+            },
+        ]
+    }
+    search_response.raise_for_status.return_value = None
+
+    with patch.object(scraper.session, "post", return_value=token_response) as post_mock, patch.object(
+        scraper.session, "get", return_value=search_response
+    ) as get_mock:
+        records = scraper._fetch_ebay_pallets()
+
+    assert post_mock.call_count == 1
+    assert get_mock.call_count == 4
+    assert len(records) == 2
+
+    fixed_price = next(item for item in records if item["auction_id"] == "EBAY-v1-PALLET-123-0")
+    auction = next(item for item in records if item["auction_id"] == "EBAY-v1-PALLET-456-0")
+    assert fixed_price["ask_price"] == 450.0
+    assert fixed_price["current_bid"] is None
+    assert fixed_price["total_msrp"] is None
+    assert fixed_price["number_of_items"] == 120
+    assert fixed_price["condition"] == "Used"
+    assert fixed_price["source_url"] == "https://www.ebay.com/itm/PALLET-123"
+    assert auction["ask_price"] is None
+    assert auction["current_bid"] == 275.0
+    assert auction["price_basis"] == "current_bid"
+
+
+def test_liquidation_com_crawler_is_disabled_without_authorized_feed() -> None:
+    assert PalletScraper.SOURCES["liquidation_com"]["enabled"] is False
+
+
+def test_ebay_pallet_collector_requires_github_actions_credentials(monkeypatch) -> None:
+    monkeypatch.delenv("EBAY_CLIENT_ID", raising=False)
+    monkeypatch.delenv("EBAY_CLIENT_SECRET", raising=False)
+    scraper = PalletScraper(delay_range=(0, 0))
+
+    with patch.object(scraper.session, "post") as post_mock:
+        assert scraper._fetch_ebay_pallets() == []
+
+    post_mock.assert_not_called()
