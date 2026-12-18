@@ -177,4 +177,87 @@ grant select, insert, update, delete on public.sources, public.listings,
     public.listing_observations, public.scraper_runs, public.admin_users to authenticated;
 grant execute on function public.is_surplusindex_admin() to authenticated;
 
+-- Audit trail for administrative changes.
+create table if not exists public.admin_audit_logs (
+    id uuid primary key default gen_random_uuid(),
+    actor_id uuid references auth.users(id) on delete set null,
+    action text not null,
+    entity_table text not null,
+    entity_id uuid,
+    before_data jsonb,
+    after_data jsonb,
+    created_at timestamptz not null default now()
+);
+
+create index if not exists admin_audit_logs_created_idx
+    on public.admin_audit_logs (created_at desc);
+
+alter table public.admin_audit_logs enable row level security;
+
+create policy "Admins can read audit logs"
+    on public.admin_audit_logs for select
+    to authenticated
+    using ((select public.is_surplusindex_admin()));
+
+grant select on public.admin_audit_logs to authenticated;
+
+create or replace function public.capture_surplusindex_admin_audit()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+    before_row jsonb;
+    after_row jsonb;
+    target_id uuid;
+begin
+    if tg_op = 'INSERT' then
+        after_row := to_jsonb(new);
+        target_id := (after_row ->> 'id')::uuid;
+    elsif tg_op = 'UPDATE' then
+        before_row := to_jsonb(old);
+        after_row := to_jsonb(new);
+        target_id := (after_row ->> 'id')::uuid;
+    else
+        before_row := to_jsonb(old);
+        target_id := (before_row ->> 'id')::uuid;
+    end if;
+
+    insert into public.admin_audit_logs (
+        actor_id, action, entity_table, entity_id, before_data, after_data
+    ) values (
+        auth.uid(), lower(tg_op), tg_table_name, target_id, before_row, after_row
+    );
+
+    if tg_op = 'DELETE' then
+        return old;
+    end if;
+    return new;
+end;
+$;
+
+create trigger listings_admin_audit
+    after insert or update or delete on public.listings
+    for each row execute function public.capture_surplusindex_admin_audit();
+
+create trigger sources_admin_audit
+    after insert or update or delete on public.sources
+    for each row execute function public.capture_surplusindex_admin_audit();
+
+-- Seed only sources already present in the current scraper configuration.
+insert into public.sources (slug, name, source_type, base_url)
+values
+    ('liquidation-com', 'Liquidation.com', 'auction', 'https://www.liquidation.com'),
+    ('directliquidation', 'Direct Liquidation', 'auction', 'https://www.directliquidation.com'),
+    ('gsa-auctions', 'GSA Auctions', 'government_auction', 'https://gsaauctions.gov'),
+    ('pcliquidations', 'PC Liquidations', 'hardware_marketplace', 'https://www.pcliquidations.com'),
+    ('servermonkey', 'ServerMonkey', 'hardware_marketplace', 'https://www.servermonkey.com'),
+    ('ebay', 'eBay', 'hardware_marketplace', 'https://www.ebay.com')
+on conflict (slug) do nothing;
+
+revoke all on function public.is_surplusindex_admin() from public, anon;
+grant execute on function public.is_surplusindex_admin() to authenticated;
+revoke all on function public.capture_surplusindex_admin_audit() from public, anon, authenticated;
+
 -- Service role bypasses RLS and is intended only for trusted server-side ingestion.
