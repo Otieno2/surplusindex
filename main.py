@@ -26,6 +26,7 @@ from generators.site_generator import SiteGenerator
 from scrapers.demo_data import generate_demo_itad, generate_demo_pallets
 from scrapers.itad_scraper import ITADScraper
 from scrapers.pallet_scraper import PalletScraper
+from scrapers.partner_feed import load_authorized_partner_feeds, merge_hardware_records
 
 logging.basicConfig(
     level=logging.INFO,
@@ -352,6 +353,10 @@ def collect_data(
         try:
             fresh_pallets = pallet_scraper.scrape()
             fresh_itad = itad_scraper.scrape()
+
+        partner_pallets, partner_itad, partner_feed_status = load_authorized_partner_feeds()
+        fresh_pallets.extend(partner_pallets)
+        fresh_itad = merge_hardware_records(fresh_itad, partner_itad)
         finally:
             # Scrapers also close their own browser after a normal scrape; these
             # calls cover exceptions raised midway through collection.
@@ -439,6 +444,7 @@ def collect_data(
             "run_at": now,
             "mode": "live",
             "datasets": dataset_status,
+            "partner_feeds": partner_feed_status,
         }
 
     status_path = DATA_DIR / DATA_STATUS_FILE
