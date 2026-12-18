@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 
 type Listing = {
@@ -102,7 +102,7 @@ export default function App() {
     if (authorized === true) void loadDashboard();
   }, [authorized]);
 
-  async function signIn(event: React.FormEvent) {
+  async function signIn(event: FormEvent) {
     event.preventDefault();
     if (!supabase) return;
     setBusy(true);
