@@ -67,6 +67,17 @@ cd output && python -m http.server 8000
 
 Do not present demo data as real market quotes. Verify live source listings before using prices to make purchasing decisions.
 
+### Live marketplace source configuration
+
+- The liquidation-pallet collector can use eBay's official Browse API for pallet searches. It accepts only titles that identify both a pallet and liquidation-type inventory, retains the original eBay listing URL, and stores fixed-price offers as asking prices rather than auction bids.
+- The hardware index uses the same Browse API for exact hardware-model searches. Prices remain seller asking prices; they are not completed-sale values.
+- Configure `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET` as GitHub Actions repository secrets under **Settings → Secrets and variables → Actions**. Use a production application keyset for the production workflow. Never commit these credentials or place them in browser code. `EBAY_CAMPAIGN_ID` is optional and is only needed for an approved eBay Partner Network campaign.
+- The eBay integration uses the official Browse API. Production availability, marketplace eligibility, and API policy requirements are controlled by eBay; follow its current developer access process for the keyset and endpoints you use.
+- Liquidation.com automated crawling is disabled because its User Agreement prohibits spiders, crawlers, robots, and data-mining. Re-enable that source only when SurplusIndex has an authorized data feed or written permission. A blocked page must not be bypassed.
+- Government surplus records from GSA Auctions are counted separately from liquidation-pallet records. The `/api/data-status.json` report includes a `record_breakdown` for both groups so GSA lots are never presented as pallets.
+
+If the eBay secrets are not configured or the API returns no eligible matches, the corresponding dashboard section remains empty and reports no verified records. It will not be filled with synthetic listings or estimated prices.
+
 ## Content Strategy: Data-to-LLM Ratio
 
 Pages prioritize useful source-backed market data, clear methodology, and original analysis. Similarity checks are a quality-control signal; they do not guarantee search ranking or policy compliance:
