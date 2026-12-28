@@ -1,12 +1,12 @@
 {
-  "run_at": "2026-12-27T09:45:21.079160+00:00",
+  "run_at": "2026-12-28T10:45:56.931732+00:00",
   "mode": "live",
   "datasets": {
     "pallets": {
       "status": "fresh",
       "source": "live",
       "record_count": 441,
-      "last_successful_fetch": "2026-12-27T09:45:21.079160+00:00",
+      "last_successful_fetch": "2026-12-28T10:45:56.931732+00:00",
       "record_breakdown": {
         "government_surplus": 441,
         "liquidation_pallets": 0
@@ -37,10 +37,10 @@
   "gsa_auction_history": {
     "status": "tracking",
     "tracked_auctions": 1026,
-    "observation_count": 3063,
-    "new_observations": 113,
+    "observation_count": 3300,
+    "new_observations": 237,
     "initial_observations": 0,
-    "updated_auctions": 113,
-    "last_checked_at": "2026-12-27T09:45:21.079160+00:00"
+    "updated_auctions": 237,
+    "last_checked_at": "2026-12-28T10:45:56.931732+00:00"
   }
 }
